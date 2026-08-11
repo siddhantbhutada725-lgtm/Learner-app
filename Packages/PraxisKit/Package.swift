@@ -57,6 +57,10 @@ let package = Package(
         // ── Test support ─────────────────────────────────────────────────────────────
         .target(name: "TestSupport", dependencies: ["LearningCore", "Persistence"]),
 
+        // Driven by Tools/crash-harness.sh. A GUI app cannot be killed mid-write on a
+        // schedule; this can, and it exercises the same durability layer that matters.
+        .executableTarget(name: "HarnessCLI", dependencies: ["LearningCore", "Persistence"]),
+
         // ── Tests ────────────────────────────────────────────────────────────────────
         .testTarget(name: "LearningCoreTests", dependencies: ["LearningCore", "TestSupport"]),
         .testTarget(name: "PersistenceTests",  dependencies: ["Persistence", "TestSupport"]),

@@ -18,6 +18,7 @@ let allowed: [String: Set<String>] = [
     "Analytics":    ["LearningCore", "Persistence"],
     "DesignSystem": [],
     "TestSupport":  ["LearningCore", "Persistence"],
+    "HarnessCLI":   ["LearningCore", "Persistence"],
     "AppShell":     ["LearningCore", "Persistence", "AIKit", "Retrieval",
                      "Ingestion", "Analytics", "DesignSystem"],   // + any Feature*
 ]

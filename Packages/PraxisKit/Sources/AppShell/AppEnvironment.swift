@@ -1,6 +1,7 @@
 import Foundation
 import LearningCore
 import Persistence
+import OSLog
 import SwiftUI
 
 /// The composition root.
@@ -17,14 +18,33 @@ public final class AppEnvironment {
     public let clock: any Clock
     public let router: AppRouter
 
+    public let events: SQLiteEventJournal
+    public let undo: UndoCoordinator
+    public let backups: BackupService
+    public let launch: LaunchSequence
+
+    /// Populated by `runLaunchChecks()`. Drives the recovery screen (S20).
+    public private(set) var launchReport: LaunchReport?
+
+    /// Why the last scheduled backup failed, if it did. Shown in Diagnostics.
+    public private(set) var lastBackupError: String?
+
     public init(database: AppDatabase, paths: StoragePaths, clock: any Clock = SystemClock()) {
         self.database = database
         self.paths = paths
         self.clock = clock
         self.router = AppRouter()
+        self.events = SQLiteEventJournal(database: database)
+        self.undo = UndoCoordinator(database: database, clock: clock)
+        self.backups = BackupService(database: database, paths: paths, clock: clock)
+        self.launch = LaunchSequence(database: database, clock: clock)
     }
 
     /// Real implementations, wired against Application Support.
+    ///
+    /// Deliberately cheap: opening the database and running the (usually zero) pending
+    /// migrations. Integrity checking, backups, and everything else happen after first frame
+    /// — the launch budget is 400 ms (`NFR-PRF-01`).
     public static func live() throws -> AppEnvironment {
         let paths = try StoragePaths.applicationSupport()
         try paths.createIfNeeded()
@@ -40,6 +60,70 @@ public final class AppEnvironment {
             paths: StoragePaths(root: dir),
             clock: TestClock()
         )
+    }
+
+    // MARK: - Lifecycle
+
+    /// Runs after first frame. Reads the clean-shutdown flag and, only if the last run ended
+    /// badly, checks integrity.
+    public func runLaunchChecks() async {
+        launchReport = await launch.begin(backups: backups)
+        await events.append(
+            DomainEvent(at: Timestamp(clock.now), kind: .recoveryPerformed,
+                        payload: ["clean": .bool(launchReport?.wasCleanShutdown ?? true)])
+        )
+        await backUpIfDue()
+    }
+
+    /// Takes a daily backup if the newest one is over 24 hours old.
+    ///
+    /// Crude compared to the hourly/daily/weekly schedule in `FR-DAT-04`, and deliberately
+    /// shipped now: a backup service nothing ever calls is not a backup strategy. The full
+    /// scheduler needs background-activity policy that doesn't exist until M9; this covers
+    /// the realistic disaster in the meantime.
+    private func backUpIfDue() async {
+        do {
+            let daily = try await backups.list().filter { $0.kind == .daily }
+            let newest = daily.first?.createdAt.date
+            let isDue = newest.map { clock.now.timeIntervalSince($0) > 86_400 } ?? true
+            guard isDue else { return }
+
+            let record = try await backups.createBackup(kind: .daily)
+            await events.append(
+                DomainEvent(at: Timestamp(clock.now), kind: .backupCreated,
+                            payload: ["bytes": .int(record.byteSize),
+                                      "verified": .bool(record.isVerified)])
+            )
+        } catch {
+            // A failed backup must never block a launch — but it must never be invisible
+            // either. Recording it makes "why do I have no backups" answerable from the
+            // database instead of from a log the user will never read.
+            Logger(subsystem: "com.sidhant.praxis", category: "backup")
+                .error("scheduled backup failed: \(String(describing: error))")
+            lastBackupError = String(describing: error)
+            try? await database.write { [message = String(describing: error)] db in
+                try db.execute(
+                    sql: """
+                        INSERT INTO setting (key, value_json, updated_at) VALUES (?, ?, ?)
+                        ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json,
+                                                       updated_at = excluded.updated_at
+                        """,
+                    arguments: ["backup/last_error",
+                                try RowJSONBridge.encode(message),
+                                Timestamp(self.clock.now).millis]
+                )
+            }
+        }
+    }
+
+    /// Called on orderly termination: sets the clean flag, checkpoints the WAL, compacts.
+    public func shutDown() async {
+        await launch.end()
+    }
+
+    /// Dismisses the recovery screen once the user has seen it.
+    public func acknowledgeLaunchReport() {
+        launchReport = nil
     }
 }
 

@@ -23,10 +23,11 @@ step() {
 }
 
 # ── Fast subset ──────────────────────────────────────────────────────────────────
-step "Architecture rules"  ./Tools/check-deps.swift
-step "No credentials"      ./Tools/check-secrets.sh
-step "Build"               swift build --package-path Packages/PraxisKit
-step "Unit + integration"  swift test --package-path Packages/PraxisKit
+step "Architecture rules"   ./Tools/check-deps.swift
+step "No credentials"       ./Tools/check-secrets.sh
+step "Forward compatibility" ./Tools/check-forward-compat.sh
+step "Build"                swift build --package-path Packages/PraxisKit
+step "Unit + integration"   swift test --package-path Packages/PraxisKit
 
 if [ "$FAST" -eq 1 ]; then
   printf "\n%s\n" "──────────────────────────────────────────"
@@ -37,16 +38,14 @@ fi
 # ── Full run ─────────────────────────────────────────────────────────────────────
 step "App builds" xcodebuild -project Praxis.xcodeproj -scheme Praxis \
                              -configuration Debug build -quiet
+step "Crash recovery" ./Tools/crash-harness.sh --iterations 200
 
 # Milestones add these as they land. Listed now so what's missing is visible rather than
 # silently absent — a checklist that hides its own gaps isn't a checklist.
-#   M0  Tools/crash-harness.sh --iterations 200
-#   M0  Tools/check-forward-compat.sh
 #   M2  Tools/run-evals --all
 #   M4  xcodebuild test -only-testing:UITests
 #   M10 xcodebuild test -only-testing:PerformanceTests
-printf "\n\033[33mNot yet implemented: crash harness (M0), forward-compat check (M0),\n"
-printf "evals (M2), UI tests (M4), performance baselines (M10)\033[0m\n"
+printf "\n\033[33mNot yet implemented: evals (M2), UI tests (M4), performance baselines (M10)\033[0m\n"
 
 printf "\n%s\n" "──────────────────────────────────────────"
 if [ "$failures" -eq 0 ]; then

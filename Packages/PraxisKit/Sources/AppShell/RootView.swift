@@ -25,6 +25,28 @@ public struct RootView: View {
         }
         .environment(\.router, router)
         .environment(environment)
+        .task {
+            // After first frame, never during launch — the budget is 400 ms to interactive.
+            await environment.runLaunchChecks()
+        }
+        .sheet(isPresented: showRecovery) {
+            if let report = environment.launchReport {
+                RecoveryView(
+                    report: report,
+                    onContinue: { environment.acknowledgeLaunchReport() },
+                    onRestore: { environment.router.show(.diagnostics) }
+                )
+            }
+        }
+    }
+
+    /// The recovery sheet appears only when something actually needs attention. A clean
+    /// launch must never interrupt.
+    private var showRecovery: Binding<Bool> {
+        Binding(
+            get: { environment.launchReport.map { !$0.isHealthy } ?? false },
+            set: { if !$0 { environment.acknowledgeLaunchReport() } }
+        )
     }
 
     @ViewBuilder

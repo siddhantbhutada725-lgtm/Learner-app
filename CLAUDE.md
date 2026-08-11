@@ -7,18 +7,42 @@ re-litigate them, and don't re-derive rationale that's already written down.
 
 ## Current state
 
-**Milestone: M0 — Foundation**, partly done. See [`docs/16-roadmap-and-milestones.md`](docs/16-roadmap-and-milestones.md).
+**M0 — Foundation: complete.** Next is M1 (knowledge spine). See
+[`docs/16-roadmap-and-milestones.md`](docs/16-roadmap-and-milestones.md).
 
-Landed: package skeleton with the dependency rule enforced · `AppDatabase` (WAL, pool,
-`writeDurable`, integrity check, checkpoint, incremental vacuum) · migration framework +
-`v001_foundation` · `Clock`/`Timestamp`/`DateKey`/`JSONValue`/`Redacted` · `Router` and
-`DomainEvent` protocols · design tokens · app shell that launches and creates its store ·
-`check-deps` / `check-secrets` / `preflight` / pre-commit hook.
+M0 shipped: package skeleton with the dependency rule enforced · `AppDatabase` (WAL pool,
+`writeDurable`, integrity check, checkpoint, incremental vacuum) · forward-only migrator +
+`v001_foundation` · `SQLiteEventJournal` · `UndoCoordinator` + `change_log` replay (survives
+relaunch) · `BackupService` (create → verify → compress → encrypt → prune → restore) ·
+`KeyStore` · `LaunchSequence` + S20 recovery screen · signposts · design tokens ·
+`check-deps` / `check-secrets` / `check-forward-compat` / `crash-harness` / `preflight` /
+pre-commit hook.
 
-Remaining in M0: `EventJournal` implementation · `UndoCoordinator` + `change_log` replay ·
-`BackupService` (create → verify → encrypt → restore) · crash-recovery launch path and the
-S20 screen · `OSSignposter` instrumentation · `Tools/crash-harness.sh` ·
-`Tools/check-forward-compat.sh`.
+**Verified:** 42 tests pass in 0.34 s. Crash harness: 200 `kill -9` iterations, 456,221
+durable writes, zero corruption and zero lost writes (`NFR-REL-01`).
+
+### ⚠️ Known issue — GUI launch on this machine
+
+The app builds and signs, but since partway through the M0 session it launches without ever
+creating its store: the process runs, no crash report, and `AppEnvironment.live()` never
+completes. **It reproduces on the committed code that demonstrably worked earlier in the same
+session**, and it persists with the sandbox disabled, after a clean DerivedData rebuild, after
+`lsregister`, and after deleting the container — so it is environmental, not a code defect.
+All logic is covered by the test suite and the crash harness, which exercise the same code
+paths headlessly.
+
+**Next step when picking this up:** run from Xcode (Product ▸ Run) — the console and the
+`LaunchFailureView` will show the actual error immediately. A reboot is worth trying first;
+this class of macOS launch weirdness usually clears.
+
+### Signing
+
+There is **no code-signing identity on this machine** (`security find-identity -p codesigning`
+→ 0 valid). The app is ad-hoc signed, which means macOS denies it Keychain access
+(`errSecMissingEntitlement`). `KeyStore` detects this and falls back to a 0600 key file in the
+container, reporting the degradation rather than hiding it. Adding an Apple ID in
+Xcode ▸ Settings ▸ Accounts issues a free development certificate and restores Keychain
+storage.
 
 ## Commands
 

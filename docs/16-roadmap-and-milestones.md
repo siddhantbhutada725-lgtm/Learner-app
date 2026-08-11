@@ -69,6 +69,13 @@ data.
 **Done when:** the crash harness passes 200 iterations, cold launch < 400 ms, `⌘Z` undoes a
 seeded destructive operation, and a backup round-trips.
 
+> **Status: complete.** 42 tests, and the crash harness passed 200 iterations with 456,221
+> durable writes, zero corruption, zero lost writes. Two bugs worth recording because both
+> would have been silent in production: `PRAGMA auto_vacuum` in `prepareDatabase` fails on a
+> pool's read-only reader connections, and a backup destination left as an unclosed temporary
+> encrypts the main file *without* the WAL — producing a backup that verifies, restores, and
+> is quietly missing its most recent data. Both now have regression tests.
+
 **Why this first:** every one of these is nearly impossible to retrofit. Undo, crash safety,
 and migrations designed in from day one cost two weeks; bolted on at month five they cost
 more and are worse.

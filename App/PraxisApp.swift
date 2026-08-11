@@ -1,3 +1,4 @@
+import OSLog
 import SwiftUI
 import AppShell
 
@@ -9,6 +10,14 @@ struct PraxisApp: App {
     /// embedding model, and provider health checks come later still.
     @State private var phase: LaunchPhase = .starting
 
+    /// Orderly termination sets the clean-shutdown flag, checkpoints the WAL, and compacts.
+    /// Finding the flag clear at next launch is what triggers the integrity check.
+    ///
+    /// This needs an `NSApplicationDelegate`, not `scenePhase`: on macOS, quitting never
+    /// transitions the scene to `.background`, so a `scenePhase` observer silently never
+    /// runs and *every* launch then looks like a crash.
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+
     var body: some Scene {
         WindowGroup {
             content
@@ -18,7 +27,19 @@ struct PraxisApp: App {
         .windowToolbarStyle(.unified)
         .commands {
             CommandGroup(replacing: .newItem) {}   // no documents; suppress ⌘N
+
+            CommandGroup(replacing: .undoRedo) {
+                Button("Undo") { Task { try? await environment?.undo.undo() } }
+                    .keyboardShortcut("z", modifiers: .command)
+                Button("Redo") { Task { try? await environment?.undo.redo() } }
+                    .keyboardShortcut("z", modifiers: [.command, .shift])
+            }
         }
+    }
+
+    private var environment: AppEnvironment? {
+        if case .ready(let environment) = phase { return environment }
+        return nil
     }
 
     @ViewBuilder
@@ -37,11 +58,68 @@ struct PraxisApp: App {
 
     private func start() async {
         guard case .starting = phase else { return }
+        let log = Logger(subsystem: "com.sidhant.praxis", category: "launch")
         do {
-            phase = .ready(try AppEnvironment.live())
+            let environment = try AppEnvironment.live()
+            appDelegate.onTerminate = { await environment.shutDown() }
+            phase = .ready(environment)
+            log.info("environment ready at \(environment.paths.root.path, privacy: .public)")
         } catch {
+            // Logged at fault level so it survives log filtering: if this throws, the app is
+            // a blank window and the reason is otherwise invisible outside Xcode.
+            log.fault("launch failed: \(String(describing: error), privacy: .public)")
             phase = .failed(error)
         }
+    }
+}
+
+/// Owns the one thing SwiftUI cannot express on macOS: async work that must finish before
+/// the process exits.
+///
+/// `applicationShouldTerminate` returning `.terminateLater` is the supported way to do that.
+/// Without it the clean-shutdown flag is never written, and every subsequent launch runs a
+/// needless integrity check while reporting a crash that never happened.
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    var onTerminate: (@Sendable () async -> Void)?
+
+    private var sigtermSource: (any DispatchSourceSignal)?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        installSIGTERMHandler()
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let onTerminate else { return .terminateNow }
+        Task {
+            await onTerminate()
+            NSApp.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
+    /// Single-window app: closing the last window means quitting, and quitting must run the
+    /// shutdown path above rather than leaving a process with no UI.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    /// AppKit does **not** install a `SIGTERM` handler, so the default disposition kills the
+    /// process outright without running `applicationShouldTerminate`. That is what a system
+    /// shutdown or logout sends, and it would leave the clean-shutdown flag unset — making
+    /// every restart after a reboot look like a crash.
+    ///
+    /// `docs/15-testing.md §6` lists this as a scenario. It is cheap to honour.
+    private func installSIGTERMHandler() {
+        signal(SIGTERM, SIG_IGN)     // required, or the default action still fires
+        let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        source.setEventHandler { [weak self] in
+            guard let self else { exit(0) }
+            Task { @MainActor in
+                await self.onTerminate?()
+                exit(0)
+            }
+        }
+        source.resume()
+        sigtermSource = source
     }
 }
 
