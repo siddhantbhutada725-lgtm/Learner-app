@@ -7,8 +7,19 @@ re-litigate them, and don't re-derive rationale that's already written down.
 
 ## Current state
 
-**M0 — Foundation: complete.** Next is M1 (knowledge spine). See
+**M1 — Knowledge spine: in progress.** Domain core done; persistence and UI remain. See
 [`docs/16-roadmap-and-milestones.md`](docs/16-roadmap-and-milestones.md).
+
+M1 so far: `Domain`/`Skill`/`Concept`/`ConceptEdge` entities · `ConceptGraph` (topological
+order, cycle detection and weakest-edge repair, prerequisites, downstream distance, unlock
+and frontier) · `Mastery` with availability-renormalised components · `MasteryCalculator`
+(+ DAG propagation bounded by the weakest prerequisite) · `BottleneckAnalyzer`.
+
+M1 remaining: schema `v002` (domain, skill, concept, concept_edge, concept_mastery) ·
+repositories · 12 seed domain templates · S03 Skill Overview · S04 Concept Detail ·
+sidebar wiring.
+
+**M0 — Foundation: complete.**
 
 M0 shipped: package skeleton with the dependency rule enforced · `AppDatabase` (WAL pool,
 `writeDurable`, integrity check, checkpoint, incremental vacuum) · forward-only migrator +
