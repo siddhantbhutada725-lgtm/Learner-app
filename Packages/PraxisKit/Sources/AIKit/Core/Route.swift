@@ -108,6 +108,10 @@ public enum RoutingFailure: Error, Equatable, Sendable {
     case offline
     case noModelConfigured(capability: CapabilityID)
     case unknownCapability(CapabilityID)
+    /// The prompt does not fit any model this capability is allowed to use. Distinct from
+    /// quota on purpose: reporting "quota exhausted" here would send the user to wait for a
+    /// window that was never the problem.
+    case contextTooLarge(tokens: Int, largestContext: Int)
 
     /// What the user is told. Never "something went wrong".
     public var userMessage: String {
@@ -125,6 +129,8 @@ public enum RoutingFailure: Error, Equatable, Sendable {
             "No model is configured for \(capability.rawValue)."
         case .unknownCapability(let id):
             "Unknown capability \(id.rawValue)."
+        case .contextTooLarge(let tokens, let largest):
+            "This is too long for the models available here — about \(tokens) tokens against a \(largest)-token limit. It needs splitting into smaller pieces."
         }
     }
 }

@@ -17,9 +17,16 @@ M2 so far: schema `v003` (provider, model, quota_usage, ai_job, ai_call, respons
 refusals, in one pure function) · `QuotaLedger` (sliding windows, 429-as-routing-signal,
 headroom-ordered candidates).
 
-M2 remaining: `ModelProvider` + Ollama/OpenAI-compatible/Gemini adapters · `ModelRouter`
-with the degradation ladder · `AIJobQueue` · `PromptRegistry` · `OutputValidator` ·
-response cache · eval harness · S17 Settings → AI Models.
+Also landed: `ModelProvider` protocol · `OllamaProvider` and `OpenAICompatibleProvider`
+(covers LM Studio, DeepSeek, Groq, OpenRouter, Mistral, Together) · `ModelCatalogue` ·
+`HealthCache` · `ModelRouter` with the full degradation ladder.
+
+M2 remaining: `GeminiProvider` · `ProviderDispatcher` (choke point wiring gate + quota +
+call log) · `AIJobQueue` · `PromptRegistry` · `OutputValidator` · response cache · eval
+harness · S17 Settings → AI Models.
+
+**Live tests:** `OllamaLiveTests` runs against a real Ollama when one is reachable and skips
+otherwise. Set `PRAXIS_TEST_MODEL` to use something other than `llama3.2:1b`.
 
 **M1 — Knowledge spine: complete.**
 
