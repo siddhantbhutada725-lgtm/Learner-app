@@ -7,8 +7,7 @@ re-litigate them, and don't re-derive rationale that's already written down.
 
 ## Current state
 
-**M2 — AI spine: in progress.** Gates and quota done; providers, router, job queue,
-prompts, evals and Settings remain. See
+**M2 — AI spine: complete.** Next is M3 (diagnostic & roadmap). See
 [`docs/16-roadmap-and-milestones.md`](docs/16-roadmap-and-milestones.md).
 
 M2 so far: schema `v003` (provider, model, quota_usage, ai_job, ai_call, response_cache) ·
@@ -21,9 +20,14 @@ Also landed: `ModelProvider` protocol · `OllamaProvider` and `OpenAICompatibleP
 (covers LM Studio, DeepSeek, Groq, OpenRouter, Mistral, Together) · `ModelCatalogue` ·
 `HealthCache` · `ModelRouter` with the full degradation ladder.
 
-M2 remaining: `GeminiProvider` · `ProviderDispatcher` (choke point wiring gate + quota +
-call log) · `AIJobQueue` · `PromptRegistry` · `OutputValidator` · response cache · eval
-harness · S17 Settings → AI Models.
+Also landed: `GeminiProvider` · `ProviderDispatcher` (the choke point) · `ResponseCache` ·
+`PromptRegistry` · `OutputValidator` · `AIJobQueue` · `AIStore` · S17 Settings → AI Models ·
+eval harness (`Evals/`, `Tools/run-evals`).
+
+**Measured:** `llama3.2:1b` scores **20%** on `classify_mistake` against a 0.80 bar, with
+10/10 schema validity. The contracts layer is fine; a 1B model cannot make the distinction.
+Re-run against Qwen3 8B before trusting T1 for it — see
+[`docs/17 § R7`](docs/17-risks-and-weaknesses.md).
 
 **Live tests:** `OllamaLiveTests` runs against a real Ollama when one is reachable and skips
 otherwise. Set `PRAXIS_TEST_MODEL` to use something other than `llama3.2:1b`.

@@ -129,6 +129,22 @@ Qwen3 8B scores below the bar on `ClassifyMistake`, the options are: a larger lo
 classification. **Under the zero-spend decision there is no paid escape hatch**, which is why
 this risk rose to 15 — run the `classify_mistake` eval early in M2, not late.
 
+### Measured, M2 (12 Aug 2026)
+
+`Tools/run-evals --capability classify_mistake --models llama3.2:1b` → **20%** against a
+0.80 bar, on the 10-case golden set. The model answers `conceptual` for almost everything,
+including a fast-confident slip and an explicitly abandoned attempt.
+
+Schema validity was **10/10**, so this is not a contracts problem — the JSON extraction and
+validation layer works even against a 1B model. The model simply cannot make a seven-way
+distinction that depends on reading latency and confidence as signals.
+
+This is what the harness is for, and it turns R7 from a worry into a number. It does **not**
+condemn T1 generally: llama3.2:1b is a 1B model and the routing table assumes Qwen3 8B.
+Re-run against 8B before deciding. If 8B also lands below the bar, the honest options in
+priority order are (1) Qwen3 14B, (2) spend free-tier quota on this capability, (3) ship the
+heuristic fallback and label classifications as approximate.
+
 ### R8 — Ollama dependency is fragile · L3 × I3 = **9**
 
 An external process the user installs and updates independently. Model names change,

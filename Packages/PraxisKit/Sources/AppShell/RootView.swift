@@ -3,6 +3,7 @@ import LearningCore
 import DesignSystem
 import FeatureToday
 import FeatureSkills
+import FeatureSettings
 
 /// The window. A standard three-column split view; session mode will take the window over
 /// entirely in M4 (`docs/05-screens-and-wireframes.md §1`).
@@ -66,6 +67,13 @@ public struct RootView: View {
                     .task { await environment.knowledge.loadOverview(skillID: id) }
             }
 
+        case .settings:
+            if let screen = environment.ai.screen {
+                AIModelsView(screen: screen) { environment.ai.setLocalOnlyMode($0) }
+            } else {
+                ProgressView().task { await environment.ai.refresh() }
+            }
+
         case .concept(let id):
             if let model = environment.knowledge.detail(for: id) {
                 ConceptDetailView(model: model) { environment.router.show(.concept($0)) }
@@ -111,6 +119,8 @@ private struct Sidebar: View {
             Section {
                 Label("Library", systemImage: "books.vertical").tag(Destination.library)
                 Label("Insights", systemImage: "chart.xyaxis.line").tag(Destination.insights)
+                Label("Settings", systemImage: "gearshape")
+                    .tag(Destination.settings(.aiModels))
             }
         }
         .safeAreaInset(edge: .bottom) {

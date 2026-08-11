@@ -1,0 +1,37 @@
+#!/bin/bash
+# Measures a capability against its golden set (docs/15 § 5).
+#
+# You cannot unit-test a language model. You measure it against fixed cases, track the score,
+# and refuse to promote a change that regresses it. Under a zero-spend configuration a full
+# sweep costs $0 — the binding constraint is free-tier quota, so this is scheduled rather
+# than run mid-session.
+#
+#   Tools/run-evals                                   classify_mistake on the default model
+#   Tools/run-evals --capability classify_mistake --models qwen3:8b,llama3.2:1b
+
+set -uo pipefail
+cd "$(dirname "$0")/.."
+
+CAPABILITY="classify_mistake"
+MODELS="${PRAXIS_TEST_MODEL:-llama3.2:1b}"
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --capability) CAPABILITY="$2"; shift 2 ;;
+    --models)     MODELS="$2"; shift 2 ;;
+    *) echo "unknown option: $1"; exit 2 ;;
+  esac
+done
+
+if ! curl -s --max-time 3 http://localhost:11434/api/tags >/dev/null 2>&1; then
+  echo "⚠ Ollama isn't running — evals need a model to measure."
+  echo "  Start it with: ollama serve"
+  exit 0    # not a failure: the app works without it, and so does the rest of preflight
+fi
+
+swift build --package-path Packages/PraxisKit --product EvalRunner >/dev/null 2>&1 || {
+  echo "✗ eval runner build failed"; exit 1
+}
+
+exec Packages/PraxisKit/.build/debug/EvalRunner \
+  --root "$PWD" --capability "$CAPABILITY" --models "$MODELS"

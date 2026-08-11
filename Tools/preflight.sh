@@ -39,13 +39,13 @@ fi
 step "App builds" xcodebuild -project Praxis.xcodeproj -scheme Praxis \
                              -configuration Debug build -quiet
 step "Crash recovery" ./Tools/crash-harness.sh --iterations 200
+step "AI evals"       ./Tools/run-evals
 
 # Milestones add these as they land. Listed now so what's missing is visible rather than
 # silently absent — a checklist that hides its own gaps isn't a checklist.
-#   M2  Tools/run-evals --all
 #   M4  xcodebuild test -only-testing:UITests
 #   M10 xcodebuild test -only-testing:PerformanceTests
-printf "\n\033[33mNot yet implemented: evals (M2), UI tests (M4), performance baselines (M10)\033[0m\n"
+printf "\n\033[33mNot yet implemented: UI tests (M4), performance baselines (M10)\033[0m\n"
 
 printf "\n%s\n" "──────────────────────────────────────────"
 if [ "$failures" -eq 0 ]; then

@@ -45,13 +45,14 @@ let package = Package(
         // Cross-feature navigation goes through LearningCore's Router protocol.
         .target(name: "FeatureToday", dependencies: ["LearningCore", "DesignSystem"]),
         .target(name: "FeatureSkills", dependencies: ["LearningCore", "DesignSystem"]),
+        .target(name: "FeatureSettings", dependencies: ["LearningCore", "DesignSystem"]),
 
         // ── Composition root ─────────────────────────────────────────────────────────
         .target(
             name: "AppShell",
             dependencies: [
                 "LearningCore", "Persistence", "AIKit", "Retrieval",
-                "Ingestion", "Analytics", "DesignSystem", "FeatureToday", "FeatureSkills",
+                "Ingestion", "Analytics", "DesignSystem", "FeatureToday", "FeatureSkills", "FeatureSettings",
             ]
         ),
 
@@ -61,6 +62,11 @@ let package = Package(
         // Driven by Tools/crash-harness.sh. A GUI app cannot be killed mid-write on a
         // schedule; this can, and it exercises the same durability layer that matters.
         .executableTarget(name: "HarnessCLI", dependencies: ["LearningCore", "Persistence"]),
+
+        // Driven by Tools/run-evals. A model cannot be unit-tested; it is measured against
+        // a fixed set of cases and gated on regression (docs/15 § 5).
+        .executableTarget(name: "EvalRunner",
+                          dependencies: ["LearningCore", "Persistence", "AIKit"]),
 
         // ── Tests ────────────────────────────────────────────────────────────────────
         .testTarget(name: "LearningCoreTests", dependencies: ["LearningCore", "TestSupport"]),

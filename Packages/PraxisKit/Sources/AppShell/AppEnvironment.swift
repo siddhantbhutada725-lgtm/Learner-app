@@ -1,6 +1,7 @@
 import Foundation
 import LearningCore
 import Persistence
+import AIKit
 import OSLog
 import SwiftUI
 
@@ -24,6 +25,7 @@ public final class AppEnvironment {
     public let launch: LaunchSequence
     public let repository: KnowledgeRepository
     public let knowledge: KnowledgeStore
+    public let ai: AIStore
 
     /// Populated by `runLaunchChecks()`. Drives the recovery screen (S20).
     public private(set) var launchReport: LaunchReport?
@@ -47,6 +49,7 @@ public final class AppEnvironment {
                                              events: events, clock: clock)
         self.repository = repository
         self.knowledge = KnowledgeStore(repository: repository)
+        self.ai = AIStore(database: database, paths: paths, clock: clock)
     }
 
     /// Real implementations, wired against Application Support.
@@ -82,6 +85,7 @@ public final class AppEnvironment {
                         payload: ["clean": .bool(launchReport?.wasCleanShutdown ?? true)])
         )
         await backUpIfDue()
+        await ai.start()
     }
 
     /// Takes a daily backup if the newest one is over 24 hours old.
