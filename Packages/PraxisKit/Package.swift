@@ -66,6 +66,7 @@ let package = Package(
         .testTarget(name: "LearningCoreTests", dependencies: ["LearningCore", "TestSupport"]),
         .testTarget(name: "FeatureSkillsTests", dependencies: ["FeatureSkills", "TestSupport"]),
         .testTarget(name: "PersistenceTests",  dependencies: ["Persistence", "TestSupport"]),
+        .testTarget(name: "AIKitTests",        dependencies: ["AIKit", "TestSupport"]),
     ],
     swiftLanguageModes: [.v6]
 )

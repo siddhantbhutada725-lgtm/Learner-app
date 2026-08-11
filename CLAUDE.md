@@ -7,8 +7,21 @@ re-litigate them, and don't re-derive rationale that's already written down.
 
 ## Current state
 
-**M1 — Knowledge spine: complete.** Next is M2 (AI spine). See
+**M2 — AI spine: in progress.** Gates and quota done; providers, router, job queue,
+prompts, evals and Settings remain. See
 [`docs/16-roadmap-and-milestones.md`](docs/16-roadmap-and-milestones.md).
+
+M2 so far: schema `v003` (provider, model, quota_usage, ai_job, ai_call, response_cache) ·
+`CapabilityID`/`ModelTier`/`DataClass`/`DegradedBehaviour` · the closed 16-capability
+`CapabilityRegistry` routing table · `DispatchGate` (the zero-spend and private-egress
+refusals, in one pure function) · `QuotaLedger` (sliding windows, 429-as-routing-signal,
+headroom-ordered candidates).
+
+M2 remaining: `ModelProvider` + Ollama/OpenAI-compatible/Gemini adapters · `ModelRouter`
+with the degradation ladder · `AIJobQueue` · `PromptRegistry` · `OutputValidator` ·
+response cache · eval harness · S17 Settings → AI Models.
+
+**M1 — Knowledge spine: complete.**
 
 M1 shipped: `Domain`/`Skill`/`Concept`/`ConceptEdge` · `ConceptGraph` (topological order,
 cycle detection with weakest-edge repair, prerequisites, downstream distance, unlock and

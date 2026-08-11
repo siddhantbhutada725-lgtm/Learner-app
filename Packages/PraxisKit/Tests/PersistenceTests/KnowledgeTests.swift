@@ -301,8 +301,11 @@ struct MigrationV002Tests {
         #expect(domains == 12)
     }
 
-    @Test("Schema version is recorded for backups")
+    @Test("Schema version tracks the registered migrations")
     func schemaVersion() {
-        #expect(AppMigrator.currentSchemaVersion == 2)
+        // Asserting the relationship rather than a literal: the bug worth catching is
+        // "added a migration and forgot to bump the version", which would make every backup
+        // claim a schema it doesn't have. A hardcoded number just breaks on every migration.
+        #expect(AppMigrator.currentSchemaVersion == AppMigrator.current.migrations.count)
     }
 }
