@@ -183,28 +183,46 @@ public actor UndoCoordinator {
 
     /// Writes `values` at `rowID`, whether or not the row currently exists.
     ///
-    /// `INSERT OR REPLACE` rather than a branch: undoing a delete must recreate the row at
-    /// its original rowid so that anything still referencing it lines up again.
+    /// **Not `INSERT OR REPLACE`.** REPLACE resolves a conflict by *deleting* the existing
+    /// row and inserting a new one, and that delete fires `ON DELETE CASCADE`. Undoing an
+    /// edit to a concept would therefore silently destroy every edge attached to it — the
+    /// exact class of data loss this whole subsystem exists to prevent. Existing rows are
+    /// updated in place; only a genuinely missing row is inserted.
     private static func restore(
         _ db: GRDB.Database,
         table: String,
         rowID: Int64,
         values: [String: JSONValue]
     ) throws {
-        var columns = values.keys.sorted()
-        var arguments = columns.map { RowJSON.databaseValue(from: values[$0]!) }
+        let exists = try Bool.fetchOne(
+            db, sql: "SELECT EXISTS(SELECT 1 FROM \(table) WHERE rowid = ?)", arguments: [rowID]
+        ) ?? false
 
-        if !columns.contains("id") {
-            columns.append("rowid")
-            arguments.append(rowID.databaseValue)
+        let columns = values.keys.sorted()
+        let arguments = columns.map { RowJSON.databaseValue(from: values[$0]!) }
+
+        if exists {
+            let assignments = columns.map { "\(RowJSON.quoted($0)) = ?" }.joined(separator: ", ")
+            try db.execute(
+                sql: "UPDATE \(table) SET \(assignments) WHERE rowid = ?",
+                arguments: StatementArguments(arguments + [rowID.databaseValue])
+            )
+        } else {
+            // Undoing a delete: recreate at the original rowid so anything still
+            // referencing it lines up again.
+            var insertColumns = columns
+            var insertArguments = arguments
+            if !insertColumns.contains("id") {
+                insertColumns.append("rowid")
+                insertArguments.append(rowID.databaseValue)
+            }
+            let columnList = insertColumns.map(RowJSON.quoted).joined(separator: ", ")
+            let placeholders = insertColumns.map { _ in "?" }.joined(separator: ", ")
+            try db.execute(
+                sql: "INSERT INTO \(table) (\(columnList)) VALUES (\(placeholders))",
+                arguments: StatementArguments(insertArguments)
+            )
         }
-
-        let columnList = columns.map(RowJSON.quoted).joined(separator: ", ")
-        let placeholders = columns.map { _ in "?" }.joined(separator: ", ")
-        try db.execute(
-            sql: "INSERT OR REPLACE INTO \(table) (\(columnList)) VALUES (\(placeholders))",
-            arguments: StatementArguments(arguments)
-        )
     }
 }
 
@@ -231,10 +249,14 @@ public struct UndoScope {
     let label: String
     let at: Int64
 
+    /// Values are constrained to `& Sendable` so the dictionary can cross into the
+    /// writer's `@Sendable` closure — a plain `any DatabaseValueConvertible` existential
+    /// cannot. `String`, `Int`, `Double`, and `DatabaseValue` all qualify, so call sites
+    /// keep writing ordinary dictionary literals.
     @discardableResult
     public func insert(
         into table: String,
-        values: [String: any DatabaseValueConvertible]
+        values: [String: any DatabaseValueConvertible & Sendable]
     ) throws -> Int64 {
         let columns = values.keys.sorted()
         let columnList = columns.map(RowJSON.quoted).joined(separator: ", ")
@@ -254,7 +276,7 @@ public struct UndoScope {
     public func update(
         _ table: String,
         id: Int64,
-        set values: [String: any DatabaseValueConvertible]
+        set values: [String: any DatabaseValueConvertible & Sendable]
     ) throws {
         let before = try RowJSON.snapshot(db, table: table, id: id)
 

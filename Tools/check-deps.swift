@@ -21,6 +21,7 @@ let allowed: [String: Set<String>] = [
     "HarnessCLI":   ["LearningCore", "Persistence"],
     "AppShell":     ["LearningCore", "Persistence", "AIKit", "Retrieval",
                      "Ingestion", "Analytics", "DesignSystem"],   // + any Feature*
+
 ]
 
 /// Every feature target may depend on exactly this, and never on another feature.

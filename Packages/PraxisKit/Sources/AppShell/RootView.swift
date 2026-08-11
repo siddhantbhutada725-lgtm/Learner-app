@@ -2,6 +2,7 @@ import SwiftUI
 import LearningCore
 import DesignSystem
 import FeatureToday
+import FeatureSkills
 
 /// The window. A standard three-column split view; session mode will take the window over
 /// entirely in M4 (`docs/05-screens-and-wireframes.md §1`).
@@ -16,11 +17,12 @@ public struct RootView: View {
 
     public var body: some View {
         NavigationSplitView {
-            Sidebar(router: router)
+            Sidebar(router: router, knowledge: environment.knowledge)
                 .navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 260)
         } detail: {
             NavigationStack(path: $router.path) {
                 detail(for: router.selection)
+                    .navigationDestination(for: Destination.self) { detail(for: $0) }
             }
         }
         .environment(\.router, router)
@@ -28,6 +30,7 @@ public struct RootView: View {
         .task {
             // After first frame, never during launch — the budget is 400 ms to interactive.
             await environment.runLaunchChecks()
+            await environment.knowledge.loadAll()
         }
         .sheet(isPresented: showRecovery) {
             if let report = environment.launchReport {
@@ -53,7 +56,23 @@ public struct RootView: View {
     private func detail(for destination: Destination) -> some View {
         switch destination {
         case .today:
-            TodayView()
+            TodayView(hasSkills: !environment.knowledge.skills.isEmpty)
+
+        case .skill(let id):
+            if let model = environment.knowledge.overview(for: id) {
+                SkillOverviewView(model: model) { environment.router.show(.concept($0)) }
+            } else {
+                ProgressView()
+                    .task { await environment.knowledge.loadOverview(skillID: id) }
+            }
+
+        case .concept(let id):
+            if let model = environment.knowledge.detail(for: id) {
+                ConceptDetailView(model: model) { environment.router.show(.concept($0)) }
+            } else {
+                ContentUnavailableView("Concept not found", systemImage: "questionmark.circle")
+            }
+
         default:
             ContentUnavailableView(
                 "Not built yet",
@@ -66,6 +85,7 @@ public struct RootView: View {
 
 private struct Sidebar: View {
     @Bindable var router: AppRouter
+    let knowledge: KnowledgeStore
 
     var body: some View {
         List(selection: $router.selection) {
@@ -76,9 +96,16 @@ private struct Sidebar: View {
             }
 
             Section("Skills") {
-                Text("No skills yet")
-                    .font(.callout)
-                    .foregroundStyle(Token.Color_.secondaryLabel)
+                if knowledge.skills.isEmpty {
+                    Text("No skills yet")
+                        .font(.callout)
+                        .foregroundStyle(Token.Color_.secondaryLabel)
+                } else {
+                    ForEach(knowledge.skills) { skill in
+                        Label(skill.name, systemImage: "point.3.connected.trianglepath.dotted")
+                            .tag(Destination.skill(skill.id))
+                    }
+                }
             }
 
             Section {
@@ -99,6 +126,13 @@ private struct Sidebar: View {
             .foregroundStyle(Token.Color_.secondaryLabel)
             .padding(.horizontal, Token.Space.md)
             .padding(.vertical, Token.Space.sm)
+        }
+        .onChange(of: router.selection) { _, selection in
+            // Load a skill's graph when it is actually selected, not for every skill on
+            // launch — the sidebar only needs names.
+            if case .skill(let id) = selection {
+                Task { await knowledge.loadOverview(skillID: id) }
+            }
         }
     }
 }

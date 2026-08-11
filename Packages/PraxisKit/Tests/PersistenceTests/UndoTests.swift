@@ -178,6 +178,47 @@ struct UndoTests {
         #expect(entries.allSatisfy { !$0.isUndone })
     }
 
+    @Test("Undoing an edit does not cascade-delete dependent rows")
+    func undoDoesNotCascade() async throws {
+        let (fixture, undo, _) = try make()
+        defer { fixture.cleanUp() }
+
+        // `INSERT OR REPLACE` resolves a conflict by DELETING the existing row first, and
+        // that delete fires ON DELETE CASCADE. Undoing an edit to a concept would therefore
+        // silently destroy every edge attached to it — data loss caused by the undo system,
+        // which is about the worst bug this subsystem could have.
+        try await fixture.database.write { db in
+            try db.execute(sql: """
+                INSERT INTO domain (uuid, name, sort_order, is_builtin, created_at, updated_at)
+                VALUES ('d', 'D', 0, 0, 0, 0)
+                """)
+            try db.execute(sql: """
+                INSERT INTO skill (uuid, domain_id, name, status, created_at, updated_at)
+                VALUES ('s', 1, 'S', 'active', 0, 0)
+                """)
+            for name in ["A", "B"] {
+                try db.execute(sql: """
+                    INSERT INTO concept (uuid, skill_id, name, created_at, updated_at)
+                    VALUES (?, 1, ?, 0, 0)
+                    """, arguments: [name, name])
+            }
+            try db.execute(sql: """
+                INSERT INTO concept_edge (from_id, to_id, kind, created_at)
+                VALUES (1, 2, 'prerequisite', 0)
+                """)
+        }
+
+        try await undo.perform(label: "Edit A") { scope, _ in
+            try scope.update("concept", id: 1, set: ["summary": "edited"])
+        }
+        _ = try await undo.undo()
+
+        let edges = try await fixture.database.read { db in
+            try Int.fetchOne(db, sql: "SELECT count(*) FROM concept_edge") ?? -1
+        }
+        #expect(edges == 1, "undo must not destroy rows that reference the row it restores")
+    }
+
     // MARK: - Helpers
 
     private func count(_ fixture: Fixtures.TestDatabase, _ table: String) async throws -> Int {

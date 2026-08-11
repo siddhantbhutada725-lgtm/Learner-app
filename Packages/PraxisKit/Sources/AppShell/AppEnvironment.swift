@@ -22,6 +22,8 @@ public final class AppEnvironment {
     public let undo: UndoCoordinator
     public let backups: BackupService
     public let launch: LaunchSequence
+    public let repository: KnowledgeRepository
+    public let knowledge: KnowledgeStore
 
     /// Populated by `runLaunchChecks()`. Drives the recovery screen (S20).
     public private(set) var launchReport: LaunchReport?
@@ -34,10 +36,17 @@ public final class AppEnvironment {
         self.paths = paths
         self.clock = clock
         self.router = AppRouter()
-        self.events = SQLiteEventJournal(database: database)
-        self.undo = UndoCoordinator(database: database, clock: clock)
+        let events = SQLiteEventJournal(database: database)
+        let undo = UndoCoordinator(database: database, clock: clock)
+        self.events = events
+        self.undo = undo
         self.backups = BackupService(database: database, paths: paths, clock: clock)
         self.launch = LaunchSequence(database: database, clock: clock)
+
+        let repository = KnowledgeRepository(database: database, undo: undo,
+                                             events: events, clock: clock)
+        self.repository = repository
+        self.knowledge = KnowledgeStore(repository: repository)
     }
 
     /// Real implementations, wired against Application Support.

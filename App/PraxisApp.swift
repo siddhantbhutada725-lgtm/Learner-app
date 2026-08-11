@@ -29,10 +29,24 @@ struct PraxisApp: App {
             CommandGroup(replacing: .newItem) {}   // no documents; suppress ⌘N
 
             CommandGroup(replacing: .undoRedo) {
-                Button("Undo") { Task { try? await environment?.undo.undo() } }
-                    .keyboardShortcut("z", modifiers: .command)
-                Button("Redo") { Task { try? await environment?.undo.redo() } }
-                    .keyboardShortcut("z", modifiers: [.command, .shift])
+                // Refreshing afterwards is not optional: undo mutates rows behind the
+                // screen's back, and a view still showing the pre-undo state is a view
+                // that is lying.
+                Button("Undo") {
+                    Task {
+                        try? await environment?.undo.undo()
+                        await environment?.knowledge.refreshAll()
+                    }
+                }
+                .keyboardShortcut("z", modifiers: .command)
+
+                Button("Redo") {
+                    Task {
+                        try? await environment?.undo.redo()
+                        await environment?.knowledge.refreshAll()
+                    }
+                }
+                .keyboardShortcut("z", modifiers: [.command, .shift])
             }
         }
     }

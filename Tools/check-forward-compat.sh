@@ -40,7 +40,15 @@ if m=$(scan 'operatingSystemVersion|ProcessInfo.*isOperatingSystemAtLeast'); the
 fi
 
 # NFR-PLT-11 — appearance is retuned across releases; semantic colours follow, hex does not.
-if m=$(scan 'Color\(red:|NSColor\(red:|#[0-9A-Fa-f]{6}"' | grep -v 'DesignSystem/Tokens.swift'); then
+#
+# Scoped to styling code. Excluded:
+#   DesignSystem/Tokens.swift — the one place allowed to define colour
+#   Migrations/               — seed *data*. A domain's accent is arbitrary, user-editable
+#                               content that never claims to match a system colour, which is
+#                               the thing this rule actually protects against.
+if m=$(scan 'Color\(red:|NSColor\(red:|#[0-9A-Fa-f]{6}"' \
+        | grep -v 'DesignSystem/Tokens.swift' \
+        | grep -v '/Migrations/'); then
   report "hardcoded colour" "$m" \
     "Use semantic system colours, or a token in DesignSystem."
 fi

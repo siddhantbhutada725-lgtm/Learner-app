@@ -7,17 +7,19 @@ re-litigate them, and don't re-derive rationale that's already written down.
 
 ## Current state
 
-**M1 — Knowledge spine: in progress.** Domain core done; persistence and UI remain. See
+**M1 — Knowledge spine: complete.** Next is M2 (AI spine). See
 [`docs/16-roadmap-and-milestones.md`](docs/16-roadmap-and-milestones.md).
 
-M1 so far: `Domain`/`Skill`/`Concept`/`ConceptEdge` entities · `ConceptGraph` (topological
-order, cycle detection and weakest-edge repair, prerequisites, downstream distance, unlock
-and frontier) · `Mastery` with availability-renormalised components · `MasteryCalculator`
-(+ DAG propagation bounded by the weakest prerequisite) · `BottleneckAnalyzer`.
+M1 shipped: `Domain`/`Skill`/`Concept`/`ConceptEdge` · `ConceptGraph` (topological order,
+cycle detection with weakest-edge repair, prerequisites, downstream distance, unlock and
+frontier) · `Mastery` with availability-renormalised components · `MasteryCalculator` with
+DAG propagation bounded by the weakest prerequisite · `BottleneckAnalyzer` · schema `v002`
+with 12 seeded domains · `KnowledgeRepository` (cycle-refusing edges, depth maintenance,
+undoable mutations) · `KnowledgeStore` · S03 Skill Overview · S04 Concept Detail · sidebar.
 
-M1 remaining: schema `v002` (domain, skill, concept, concept_edge, concept_mastery) ·
-repositories · 12 seed domain templates · S03 Skill Overview · S04 Concept Detail ·
-sidebar wiring.
+**Verified:** 111 tests. Crash harness still green at 200 iterations.
+**Not verified:** the three screens have never been seen running — see the launch issue
+below. Their models are tested; their pixels are not.
 
 **M0 — Foundation: complete.**
 

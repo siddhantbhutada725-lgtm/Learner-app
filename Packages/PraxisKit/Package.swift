@@ -44,13 +44,14 @@ let package = Package(
         // Feature targets depend on LearningCore + DesignSystem and NEVER on each other.
         // Cross-feature navigation goes through LearningCore's Router protocol.
         .target(name: "FeatureToday", dependencies: ["LearningCore", "DesignSystem"]),
+        .target(name: "FeatureSkills", dependencies: ["LearningCore", "DesignSystem"]),
 
         // ── Composition root ─────────────────────────────────────────────────────────
         .target(
             name: "AppShell",
             dependencies: [
                 "LearningCore", "Persistence", "AIKit", "Retrieval",
-                "Ingestion", "Analytics", "DesignSystem", "FeatureToday",
+                "Ingestion", "Analytics", "DesignSystem", "FeatureToday", "FeatureSkills",
             ]
         ),
 
@@ -63,6 +64,7 @@ let package = Package(
 
         // ── Tests ────────────────────────────────────────────────────────────────────
         .testTarget(name: "LearningCoreTests", dependencies: ["LearningCore", "TestSupport"]),
+        .testTarget(name: "FeatureSkillsTests", dependencies: ["FeatureSkills", "TestSupport"]),
         .testTarget(name: "PersistenceTests",  dependencies: ["Persistence", "TestSupport"]),
     ],
     swiftLanguageModes: [.v6]

@@ -8,12 +8,19 @@ import TestSupport
 @Suite("Database foundation")
 struct DatabaseTests {
 
-    @Test("v001 creates every foundation table")
+    @Test("v001 creates exactly the foundation tables")
     func migrationCreatesTables() async throws {
-        let fixture = try Fixtures.TestDatabase.make()
-        defer { fixture.cleanUp() }
+        // Pinned to v001 rather than to whatever the newest migration happens to be, so
+        // this keeps testing v001 as later milestones add tables.
+        var v001 = DatabaseMigrator()
+        V001Foundation.register(in: &v001)
 
-        let tables = try await fixture.database.read { db in
+        let dir = URL.temporaryDirectory.appending(path: "praxis-v001-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let database = try AppDatabase(url: dir.appending(path: "praxis.sqlite"), migrator: v001)
+        let tables = try await database.read { db in
             try String.fetchAll(db, sql: """
                 SELECT name FROM sqlite_master
                 WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
