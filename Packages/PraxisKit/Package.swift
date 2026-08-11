@@ -1,0 +1,65 @@
+// swift-tools-version: 6.2
+// 6.2 is the minimum that knows about `.macOS(.v26)`. ADR-002.
+import PackageDescription
+
+// One package, ten targets — a refinement of ADR-005, not a departure from it.
+// The decision log specified ten separate packages for compile-time enforcement of the
+// dependency rule. Target-level dependencies give byte-for-byte the same enforcement (a
+// target cannot import what it does not declare) with one manifest instead of ten, faster
+// resolution, and a single local-package reference from the Xcode project. See ADR-005.
+//
+// The dependency rule below is the architecture. Tools/check-deps.swift verifies that this
+// manifest matches docs/07-module-api.md §8, and that no Feature target depends on another.
+
+let package = Package(
+    name: "PraxisKit",
+    platforms: [.macOS(.v26)],
+    products: [
+        .library(name: "AppShell", targets: ["AppShell"]),
+    ],
+    dependencies: [
+        // The one runtime dependency. ADR-003.
+        .package(url: "https://github.com/groue/GRDB.swift", from: "7.0.0"),
+    ],
+    targets: [
+
+        // ── Domain ───────────────────────────────────────────────────────────────────
+        // Foundation only. No I/O, no UI, no Date(), no randomness. ADR-015.
+        .target(name: "LearningCore"),
+
+        // ── Infrastructure ───────────────────────────────────────────────────────────
+        .target(
+            name: "Persistence",
+            dependencies: ["LearningCore", .product(name: "GRDB", package: "GRDB.swift")]
+        ),
+        .target(name: "AIKit",     dependencies: ["LearningCore", "Persistence"]),
+        .target(name: "Retrieval", dependencies: ["LearningCore", "Persistence"]),
+        .target(name: "Ingestion", dependencies: ["LearningCore", "Retrieval", "Persistence"]),
+        .target(name: "Analytics", dependencies: ["LearningCore", "Persistence"]),
+
+        // ── Presentation ─────────────────────────────────────────────────────────────
+        // DesignSystem depends on nothing — it must stay usable from any feature.
+        .target(name: "DesignSystem"),
+
+        // Feature targets depend on LearningCore + DesignSystem and NEVER on each other.
+        // Cross-feature navigation goes through LearningCore's Router protocol.
+        .target(name: "FeatureToday", dependencies: ["LearningCore", "DesignSystem"]),
+
+        // ── Composition root ─────────────────────────────────────────────────────────
+        .target(
+            name: "AppShell",
+            dependencies: [
+                "LearningCore", "Persistence", "AIKit", "Retrieval",
+                "Ingestion", "Analytics", "DesignSystem", "FeatureToday",
+            ]
+        ),
+
+        // ── Test support ─────────────────────────────────────────────────────────────
+        .target(name: "TestSupport", dependencies: ["LearningCore", "Persistence"]),
+
+        // ── Tests ────────────────────────────────────────────────────────────────────
+        .testTarget(name: "LearningCoreTests", dependencies: ["LearningCore", "TestSupport"]),
+        .testTarget(name: "PersistenceTests",  dependencies: ["Persistence", "TestSupport"]),
+    ],
+    swiftLanguageModes: [.v6]
+)

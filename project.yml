@@ -1,0 +1,88 @@
+# Praxis.xcodeproj is GENERATED from this file. Never edit the project directly.
+#   xcodegen generate
+#
+# XcodeGen is a build tool, not a runtime dependency — the dependency budget of one
+# (GRDB) is unaffected. ADR-003, ADR-005.
+
+name: Praxis
+
+options:
+  bundleIdPrefix: com.sidhant
+  deploymentTarget:
+    macOS: "26.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+  generateEmptyDirectories: true
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    SWIFT_UPCOMING_FEATURE_EXISTENTIAL_ANY: YES
+    DEAD_CODE_STRIPPING: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    # Deprecation warnings are defects, fixed in the milestone that introduced them.
+    # Deprecated → removed is the standard arc, and this is what keeps the app alive
+    # across macOS releases. NFR-PLT-09.
+    GCC_WARN_ABOUT_DEPRECATED_FUNCTIONS: YES
+    CLANG_WARN_DOCUMENTATION_COMMENTS: YES
+  configs:
+    Release:
+      SWIFT_COMPILATION_MODE: wholemodule
+      SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+
+packages:
+  PraxisKit:
+    path: Packages/PraxisKit
+
+targets:
+  Praxis:
+    type: application
+    platform: macOS
+    sources:
+      - path: App
+    dependencies:
+      - package: PraxisKit
+        product: AppShell
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.sidhant.praxis
+        PRODUCT_NAME: Praxis
+        CODE_SIGN_ENTITLEMENTS: App/Praxis.entitlements
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_STYLE: Automatic
+        COMBINE_HIDPI_IMAGES: YES
+        LD_RUNPATH_SEARCH_PATHS: [$(inherited), "@executable_path/../Frameworks"]
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleName: Praxis
+        CFBundleDisplayName: Praxis
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        LSMinimumSystemVersion: "26.0"
+        LSApplicationCategoryType: public.app-category.education
+        NSHumanReadableCopyright: "Personal project. Not for distribution."
+        # The only ATS exception: localhost, for Ollama / LM Studio. Everything else is
+        # TLS 1.2+ with system trust. docs/14-security.md §10.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    # The architecture and secret checks deliberately do NOT run here. They scan the whole
+    # repo, which user-script sandboxing correctly forbids, and `swift package dump-package`
+    # would add seconds to every incremental build. They run instead at the two moments that
+    # matter and cannot be skipped by accident: the git pre-commit hook, and preflight.
+    #   Tools/install-hooks.sh   Tools/preflight.sh
+
+schemes:
+  Praxis:
+    build:
+      targets:
+        Praxis: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      gatherCoverageData: true
+      targets:
+        - package: PraxisKit/LearningCoreTests
+        - package: PraxisKit/PersistenceTests

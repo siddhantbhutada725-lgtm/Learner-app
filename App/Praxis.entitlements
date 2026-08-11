@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!--
+      The minimum set. Deliberately absent: network.server, camera, microphone,
+      personal-information.*, downloads, apple-events, and
+      cs.allow-unsigned-executable-memory. Each macOS release tightens what is tolerated,
+      so this list is re-verified at every annual OS-beta pass. docs/14-security.md §10.
+    -->
+    <key>com.apple.security.app-sandbox</key>
+    <true/>
+
+    <!-- Outbound only: local inference on localhost, plus configured model providers. -->
+    <key>com.apple.security.network.client</key>
+    <true/>
+
+    <!-- Document import, and export/backup to a location the user picks. -->
+    <key>com.apple.security.files.user-selected.read-only</key>
+    <true/>
+    <key>com.apple.security.files.user-selected.read-write</key>
+    <true/>
+</dict>
+</plist>

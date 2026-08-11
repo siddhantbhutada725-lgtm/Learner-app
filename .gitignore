@@ -1,0 +1,26 @@
+# Xcode — the project is generated from project.yml, never committed
+Praxis.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+DerivedData/
+build/
+*.xcuserstate
+
+# SwiftPM
+.build/
+.swiftpm/
+Packages/*/.build/
+Package.resolved
+
+# macOS
+.DS_Store
+
+# Local app data — never commit a database or a key
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+/blobs/
+/vectors/
+/backups/
+Evals/results/*.local.json
+secrets.env
