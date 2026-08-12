@@ -46,13 +46,17 @@ let package = Package(
         .target(name: "FeatureToday", dependencies: ["LearningCore", "DesignSystem"]),
         .target(name: "FeatureSkills", dependencies: ["LearningCore", "DesignSystem"]),
         .target(name: "FeatureSettings", dependencies: ["LearningCore", "DesignSystem"]),
+        .target(name: "FeatureDiagnostic", dependencies: ["LearningCore", "DesignSystem"]),
+        .target(name: "FeaturePlan", dependencies: ["LearningCore", "DesignSystem"]),
+        .target(name: "FeatureChat", dependencies: ["LearningCore", "DesignSystem"]),
 
         // ── Composition root ─────────────────────────────────────────────────────────
         .target(
             name: "AppShell",
             dependencies: [
                 "LearningCore", "Persistence", "AIKit", "Retrieval",
-                "Ingestion", "Analytics", "DesignSystem", "FeatureToday", "FeatureSkills", "FeatureSettings",
+                "Ingestion", "Analytics", "DesignSystem", "FeatureToday", "FeatureSkills",
+                "FeatureSettings", "FeatureDiagnostic", "FeaturePlan", "FeatureChat",
             ]
         ),
 
@@ -71,6 +75,9 @@ let package = Package(
         // ── Tests ────────────────────────────────────────────────────────────────────
         .testTarget(name: "LearningCoreTests", dependencies: ["LearningCore", "TestSupport"]),
         .testTarget(name: "FeatureSkillsTests", dependencies: ["FeatureSkills", "TestSupport"]),
+        .testTarget(name: "FeatureScreensTests",
+                    dependencies: ["FeatureDiagnostic", "FeaturePlan", "FeatureChat",
+                                   "FeatureSkills", "TestSupport"]),
         .testTarget(name: "PersistenceTests",  dependencies: ["Persistence", "TestSupport"]),
         .testTarget(name: "AIKitTests",        dependencies: ["AIKit", "TestSupport"]),
     ],

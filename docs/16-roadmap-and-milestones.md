@@ -137,6 +137,21 @@ that must not be skipped or shortcut.
 **Done when:** a fresh skill goes from a one-line description to a placement and a 30-day plan
 in under 10 minutes, and the placement is one you'd agree with.
 
+> **Status: complete**, with one caveat that is the user's to close. Everything is built,
+> wired, and tested headlessly (314 tests), and the app now launches — but the acceptance
+> criterion is a *judgement* about placement quality, and that can only be settled by running
+> a real diagnostic on a real skill. **That dogfooding run is the open item.**
+>
+> Three things worth recording. **The schema numbering in this document is stale from here
+> on**: M2 took `v003`, so M3 is `v004` and M4's tables become `v005`. **Two tables were added
+> beyond the four listed** — `diagnostic_run` and `diagnostic_response` — because `FR-DIA-04`
+> requires per-probe capture now while `session`/`item`/`attempt` are M4's
+> ([ADR-022](19-decision-log.md#adr-022-diagnostic-probes-are-their-own-thing-not-item-rows)).
+> And the domain-first sequencing again paid for itself: it caught a placement screen that
+> would have called a concept "you clearly know this" while the graph simultaneously held it
+> too weak to unlock its dependents, because the band and `ConceptGraph.isUnlocked` were
+> asking different questions.
+
 ---
 
 ## M4 — Session engine + code (4 weeks)

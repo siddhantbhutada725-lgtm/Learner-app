@@ -7,8 +7,34 @@ re-litigate them, and don't re-derive rationale that's already written down.
 
 ## Current state
 
-**M2 — AI spine: complete.** Next is M3 (diagnostic & roadmap). See
+**M3 — Diagnostic & roadmap: complete.** Next is M4 (session engine + code). See
 [`docs/16-roadmap-and-milestones.md`](docs/16-roadmap-and-milestones.md).
+
+M3 shipped: `DiagnosticProbe`/`ProbeOutcome`/`DiagnosticResponse` · `DiagnosticEngine`
+(Fisher-scoring θ updates, max-information selection with a coverage term, three-way
+termination plus pool exhaustion) · `PlacementCalculator` (per-concept θ shrunk toward the
+overall estimate, DAG propagation with provenance, tested/inferred kept apart) ·
+`RoadmapBuilder` (the T0 ordering and the day packer) · `ConceptGraphDraft` +
+`ConceptGraphNormalizer` (dedup, edge resolution, cycle repair, every repair reported) ·
+schema `v004` (roadmap, roadmap_node, plan_day, plan_item, diagnostic_run,
+diagnostic_response) · `RoadmapRepository` · `DiagnosticRepository` ·
+`ConceptGraphGenerator` · `RoadmapGenerator` · `ProbeGenerator` · S19, S05, S15, S14 ·
+`PlanningStore` and `ChatStore` wiring the flow end to end.
+
+Two decisions worth knowing before touching this: probes are deliberately **not** `item`
+rows ([ADR-022](docs/19-decision-log.md#adr-022-diagnostic-probes-are-their-own-thing-not-item-rows)),
+and the model may reorder a roadmap but **never** schedules it
+([ADR-023](docs/19-decision-log.md#adr-023-the-model-proposes-an-order-the-app-always-owns-the-calendar)).
+
+**Verified:** 314 tests. Crash harness green at 200 iterations (249,936 durable writes).
+
+**Measured:** `qwen3:8b` scores **30%** on `classify_mistake` against the 0.80 bar;
+`llama3.2:1b` scores 20%. Both 10/10 on schema validity, so the contracts layer is fine and
+an 8B model does not rescue that capability — see [`docs/17 § R7`](docs/17-risks-and-weaknesses.md).
+That section also records a **measurement bug worth not repeating**: reasoning models spend
+`maxOutputTokens` on thinking and return empty content, which arrives at the validator as
+"not JSON" and looks exactly like a model that can't follow the contract.
+`CompletionRequest.allowsReasoning` now defaults to `false` for that reason.
 
 M2 so far: schema `v003` (provider, model, quota_usage, ai_job, ai_call, response_cache) ·
 `CapabilityID`/`ModelTier`/`DataClass`/`DegradedBehaviour` · the closed 16-capability
@@ -42,8 +68,7 @@ with 12 seeded domains · `KnowledgeRepository` (cycle-refusing edges, depth mai
 undoable mutations) · `KnowledgeStore` · S03 Skill Overview · S04 Concept Detail · sidebar.
 
 **Verified:** 111 tests. Crash harness still green at 200 iterations.
-**Not verified:** the three screens have never been seen running — see the launch issue
-below. Their models are tested; their pixels are not.
+**Not verified:** the three screens' pixels. Their models are tested.
 
 **M0 — Foundation: complete.**
 
@@ -58,19 +83,29 @@ pre-commit hook.
 **Verified:** 42 tests pass in 0.34 s. Crash harness: 200 `kill -9` iterations, 456,221
 durable writes, zero corruption and zero lost writes (`NFR-REL-01`).
 
-### ⚠️ Known issue — GUI launch on this machine
+### ✅ Resolved — the GUI launch issue (M3)
 
-The app builds and signs, but since partway through the M0 session it launches without ever
-creating its store: the process runs, no crash report, and `AppEnvironment.live()` never
-completes. **It reproduces on the committed code that demonstrably worked earlier in the same
-session**, and it persists with the sandbox disabled, after a clean DerivedData rebuild, after
-`lsregister`, and after deleting the container — so it is environmental, not a code defect.
-All logic is covered by the test suite and the crash harness, which exercise the same code
-paths headlessly.
+**The app launches.** Verified 12 Aug 2026: store created under the container, all four
+migrations applied, 12 domains seeded, a `recovery_performed` event journalled, and a clean
+`SIGTERM` shutdown that checkpointed the WAL to zero.
 
-**Next step when picking this up:** run from Xcode (Product ▸ Run) — the console and the
-`LaunchFailureView` will show the actual error immediately. A reboot is worth trying first;
-this class of macOS launch weirdness usually clears.
+The diagnosis: `AppEnvironment.live()` was never *hanging* — it was never being **called**.
+`.task { await start() }` hangs off the window's content view, so if no window appears the
+store is never created, and from outside that looks identical to a deadlock. A `sample` of
+the process showed all three threads idle in the run loop with nothing blocked.
+
+**Launch it through LaunchServices** — Finder, `open -a`, or Product ▸ Run. Executing the
+binary directly (`.../Praxis.app/Contents/MacOS/Praxis`) starts a process that never creates
+a window, which is expected AppKit behaviour and not a bug:
+
+```bash
+open -a "$(ls -d ~/Library/Developer/Xcode/DerivedData/Praxis-*/Build/Products/Debug/Praxis.app | head -1)"
+```
+
+**Still unverified: the pixels.** Screen capture isn't available in the agent session, so no
+screen has been *looked at*. Every screen model is tested; that store creation happens at all
+proves the window appeared and `RootView` was constructed, but layout and legibility are
+unreviewed for S03, S04, S05, S15, S19, S14, and S17.
 
 ### Signing
 

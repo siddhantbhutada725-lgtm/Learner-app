@@ -145,6 +145,31 @@ Re-run against 8B before deciding. If 8B also lands below the bar, the honest op
 priority order are (1) Qwen3 14B, (2) spend free-tier quota on this capability, (3) ship the
 heuristic fallback and label classifications as approximate.
 
+### Measured again, M3 (12 Aug 2026) — Qwen3 8B, and a measurement bug
+
+`qwen3:8b` scores **30%** against the same 0.80 bar, with 10/10 schema validity.
+`llama3.2:1b` re-measures at 20%. So an 8B model does not rescue this capability, and option
+(1) or (3) above is where `classify_mistake` is heading in M6.
+
+**But the first run of this measurement returned 0%, and that number was an artifact worth
+recording.** Qwen3 is a reasoning model: it emits its thinking as output tokens, and the eval
+harness caps output at 200. It spent the entire budget thinking and returned an *empty
+string* with `done_reason: length`, which reached `OutputValidator` as `notJSON("")` — a
+result indistinguishable from a model that cannot follow the output contract. Two hours of
+prompt work would have been spent on a prompt that was never the problem.
+
+Fixed in three places, because the failure would have hit every capability, not just evals:
+
+- `CompletionRequest.allowsReasoning`, **defaulting to `false`**. Every capability that parses
+  a schema wants the answer, not the reasoning. The handful that produce prose opt in.
+- `OllamaProvider` sends `think:` accordingly — harmless on models that don't reason.
+- `ProviderError.outputBudgetExhausted`, thrown when content is empty and the model stopped
+  on length. An empty string must never again be reported as a contract failure.
+
+**The general lesson for the routing table:** an eval score is a measurement of the *whole
+path*, not of the model. Before concluding a model is weak, confirm the harness gave it a
+fair chance — output budget, thinking mode, and prompt version included.
+
 ### R8 — Ollama dependency is fragile · L3 × I3 = **9**
 
 An external process the user installs and updates independently. Model names change,

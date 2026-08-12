@@ -18,6 +18,16 @@ public struct EventKind: RawRepresentable, Hashable, Codable, Sendable {
     public static let graphGenerated       = EventKind(rawValue: "graph_generated")
     public static let graphEdited          = EventKind(rawValue: "graph_edited")
 
+    // Diagnostic
+    public static let diagnosticStarted    = EventKind(rawValue: "diagnostic_started")
+    public static let diagnosticCompleted  = EventKind(rawValue: "diagnostic_completed")
+    public static let placementApplied     = EventKind(rawValue: "placement_applied")
+    public static let placementOverridden  = EventKind(rawValue: "placement_overridden")
+
+    // Planning
+    public static let roadmapGenerated     = EventKind(rawValue: "roadmap_generated")
+    public static let planItemCompleted    = EventKind(rawValue: "plan_item_completed")
+
     // Sessions
     public static let sessionStarted       = EventKind(rawValue: "session_started")
     public static let sessionPaused        = EventKind(rawValue: "session_paused")

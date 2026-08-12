@@ -4,6 +4,9 @@ import DesignSystem
 import FeatureToday
 import FeatureSkills
 import FeatureSettings
+import FeatureDiagnostic
+import FeaturePlan
+import FeatureChat
 
 /// The window. A standard three-column split view; session mode will take the window over
 /// entirely in M4 (`docs/05-screens-and-wireframes.md §1`).
@@ -81,6 +84,88 @@ public struct RootView: View {
                 ContentUnavailableView("Concept not found", systemImage: "questionmark.circle")
             }
 
+        case .newSkill:
+            NewSkillView(
+                model: environment.planning.newSkill,
+                onGenerate: { description, goal, domainID in
+                    Task { await environment.planning.generateGraph(
+                        description: description, goal: goal, domainID: domainID) }
+                },
+                onAccept: { included in
+                    Task {
+                        guard let skillID = await environment.planning
+                            .acceptGraph(includedNames: included) else { return }
+                        await environment.knowledge.loadAll()
+                        environment.router.show(.diagnostic(skillID: skillID))
+                    }
+                },
+                onCancel: { environment.router.show(.today) },
+                onAuthorManually: {
+                    Task {
+                        guard let skillID = await environment.planning
+                            .acceptGraph(includedNames: []) else { return }
+                        await environment.knowledge.loadAll()
+                        environment.router.show(.skill(skillID))
+                    }
+                })
+            .task { environment.planning.prepareNewSkill(domains: environment.knowledge.domains) }
+
+        case .diagnostic(let skillID):
+            let name = environment.knowledge.skills.first { $0.id == skillID }?.name ?? ""
+            if let model = environment.planning.diagnostic {
+                DiagnosticView(
+                    model: model,
+                    onAnswer: { option, confidence in
+                        Task { await environment.planning.answer(
+                            option: option, confidence: confidence, skillName: name) }
+                    },
+                    onSkip: {
+                        Task {
+                            await environment.planning.abandonDiagnostic()
+                            environment.router.show(.skill(skillID))
+                        }
+                    },
+                    onAccept: {
+                        Task {
+                            await environment.planning.generateRoadmap(skillID: skillID,
+                                                                       skillName: name)
+                            await environment.knowledge.loadOverview(skillID: skillID)
+                            environment.router.show(.plan(skillID: skillID))
+                        }
+                    },
+                    onOverride: { environment.router.show(.concept($0)) })
+            } else {
+                ProgressView().task {
+                    await environment.planning.startDiagnostic(skillID: skillID,
+                                                               skillName: name)
+                }
+            }
+
+        case .plan(let skillID):
+            let name = environment.knowledge.skills.first { $0.id == skillID }?.name ?? ""
+            if let model = environment.planning.plan {
+                PlanView(
+                    model: model,
+                    onToggle: { item in
+                        Task { await environment.planning.toggle(item: item, skillID: skillID,
+                                                                 skillName: name) }
+                    },
+                    onOpenConcept: { environment.router.show(.concept($0)) },
+                    onRegenerate: {
+                        Task { await environment.planning.generateRoadmap(skillID: skillID,
+                                                                          skillName: name) }
+                    })
+            } else {
+                ProgressView().task {
+                    await environment.planning.loadPlan(skillID: skillID, skillName: name)
+                }
+            }
+
+        case .chat(let conversationID):
+            ChatView(model: environment.chat.model(for: conversationID),
+                     onSend: { text in Task { await environment.chat.send(text) } },
+                     onClearContext: { environment.chat.clearContext() })
+
         default:
             ContentUnavailableView(
                 "Not built yet",
@@ -114,6 +199,14 @@ private struct Sidebar: View {
                             .tag(Destination.skill(skill.id))
                     }
                 }
+                Button("New skill…", systemImage: "plus") { router.show(.newSkill) }
+                    .buttonStyle(.plain)
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
+            }
+
+            Section {
+                Label("Chat", systemImage: "bubble.left.and.text.bubble.right")
+                    .tag(Destination.chat(conversation: nil))
             }
 
             Section {

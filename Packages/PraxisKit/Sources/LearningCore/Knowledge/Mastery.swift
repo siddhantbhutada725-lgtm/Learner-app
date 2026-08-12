@@ -199,30 +199,69 @@ public struct MasteryCalculator: Sendable {
         graph: ConceptGraph,
         attenuation: Double = 0.7
     ) -> [Int64: Mastery] {
-        guard let order = try? graph.topologicalOrder() else { return measured }
+        propagateRecordingProvenance(measured: measured, graph: graph,
+                                     attenuation: attenuation).masteries
+    }
+
+    /// Where an inferred estimate came from.
+    ///
+    /// The placement screen has to say *why* it thinks you're weak at something it never
+    /// tested (`docs/05 § S05`), and "because it depends on X, where you were slow but
+    /// correct" is only sayable if the propagation remembers which prerequisite bound the
+    /// estimate.
+    public struct Inference: Hashable, Sendable {
+        public let conceptID: Int64
+        /// The weakest prerequisite — the one that actually bounded the estimate.
+        public let boundedBy: Int64
+        /// True when `boundedBy` was itself inferred, making this a second-hand guess.
+        public let isSecondHand: Bool
+
+        public init(conceptID: Int64, boundedBy: Int64, isSecondHand: Bool) {
+            self.conceptID = conceptID
+            self.boundedBy = boundedBy
+            self.isSecondHand = isSecondHand
+        }
+    }
+
+    /// `propagate`, plus the provenance of every inference it made.
+    public func propagateRecordingProvenance(
+        measured: [Int64: Mastery],
+        graph: ConceptGraph,
+        attenuation: Double = 0.7
+    ) -> (masteries: [Int64: Mastery], inferences: [Inference]) {
+        guard let order = try? graph.topologicalOrder() else { return (measured, []) }
 
         var result = measured
+        var inferences: [Inference] = []
+
         for id in order {
             guard result[id] == nil else { continue }
 
             let prerequisites = graph.prerequisites(of: id)
             guard !prerequisites.isEmpty else { continue }
 
-            let known = prerequisites.compactMap { result[$0] }
+            let known = prerequisites.compactMap { prerequisite in
+                result[prerequisite].map { (id: prerequisite, mastery: $0) }
+            }
             guard !known.isEmpty else { continue }
 
-            // The weakest link bounds the estimate, then attenuate for the extra hop.
-            guard let weakest = known.min(by: { $0.theta < $1.theta }) else { continue }
-            let inferred = 1200 + (weakest.theta - 1200) * attenuation
+            // The weakest link bounds the estimate, then attenuate for the extra hop. Ties
+            // break on id to keep the reported provenance stable across runs.
+            guard let weakest = known.min(by: {
+                ($0.mastery.theta, $0.id) < ($1.mastery.theta, $1.id)
+            }) else { continue }
+            let inferred = 1200 + (weakest.mastery.theta - 1200) * attenuation
 
             result[id] = Mastery(
-                theta: min(inferred, weakest.theta),
+                theta: min(inferred, weakest.mastery.theta),
                 // Wider than any measurement: this is a guess and must look like one.
-                thetaSE: max(weakest.thetaSE * 1.5, 300),
+                thetaSE: max(weakest.mastery.thetaSE * 1.5, 300),
                 retention: 0, coverage: 0, recency: 0,
                 evidenceCount: 0, isPropagated: true
             )
+            inferences.append(Inference(conceptID: id, boundedBy: weakest.id,
+                                        isSecondHand: weakest.mastery.isPropagated))
         }
-        return result
+        return (result, inferences)
     }
 }

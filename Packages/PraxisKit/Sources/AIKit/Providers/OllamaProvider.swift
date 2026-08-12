@@ -85,6 +85,13 @@ public actor OllamaProvider: ModelProvider {
             throw ProviderError.malformedResponse(String(decoding: data.prefix(200), as: UTF8.self))
         }
 
+        // A thinking model that ran out of budget mid-thought returns an empty string with
+        // `done_reason: length`. Say what actually happened rather than letting an empty
+        // string travel on to the validator and come back as "not JSON".
+        if reply.message.content.isEmpty, reply.doneReason == "length" {
+            throw ProviderError.outputBudgetExhausted
+        }
+
         return CompletionResponse(
             text: reply.message.content,
             usage: TokenUsage(input: reply.promptEvalCount ?? request.estimatedInputTokens,
@@ -160,6 +167,9 @@ public actor OllamaProvider: ModelProvider {
             "messages": messages,
             "stream": stream,
             "options": options,
+            // Harmless on models that don't reason; decisive on ones that do. See
+            // `CompletionRequest.allowsReasoning`.
+            "think": request.allowsReasoning,
             // Without this Ollama unloads the model after ~5 minutes, and the next call
             // pays a multi-second reload. Keeping it warm is the difference between a
             // usable local tier and one that feels broken.

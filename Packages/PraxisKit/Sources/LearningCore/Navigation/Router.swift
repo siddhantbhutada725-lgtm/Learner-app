@@ -11,6 +11,13 @@ public enum Destination: Hashable, Sendable {
     case skill(Int64)
     case concept(Int64)
     case session(Int64)
+    /// S19. Creating a skill is a flow, not a sheet — it can take minutes and involves a
+    /// generation the user reviews before anything is written.
+    case newSkill
+    /// S05. Placement for a skill that has concepts but no diagnostic yet.
+    case diagnostic(skillID: Int64)
+    /// S15. The 30-day plan for a skill's current roadmap.
+    case plan(skillID: Int64)
     case review
     case mistakes
     case mistakePattern(Int64)

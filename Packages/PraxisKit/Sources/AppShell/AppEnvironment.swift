@@ -26,6 +26,10 @@ public final class AppEnvironment {
     public let repository: KnowledgeRepository
     public let knowledge: KnowledgeStore
     public let ai: AIStore
+    public let diagnostics: DiagnosticRepository
+    public let roadmaps: RoadmapRepository
+    public let planning: PlanningStore
+    public let chat: ChatStore
 
     /// Populated by `runLaunchChecks()`. Drives the recovery screen (S20).
     public private(set) var launchReport: LaunchReport?
@@ -49,7 +53,18 @@ public final class AppEnvironment {
                                              events: events, clock: clock)
         self.repository = repository
         self.knowledge = KnowledgeStore(repository: repository)
-        self.ai = AIStore(database: database, paths: paths, clock: clock)
+
+        let ai = AIStore(database: database, paths: paths, clock: clock)
+        let diagnostics = DiagnosticRepository(database: database, undo: undo,
+                                               events: events, clock: clock)
+        let roadmaps = RoadmapRepository(database: database, undo: undo,
+                                         events: events, clock: clock)
+        self.ai = ai
+        self.diagnostics = diagnostics
+        self.roadmaps = roadmaps
+        self.planning = PlanningStore(knowledge: repository, diagnostics: diagnostics,
+                                      roadmaps: roadmaps, ai: ai, clock: clock)
+        self.chat = ChatStore(ai: ai, knowledge: repository, clock: clock)
     }
 
     /// Real implementations, wired against Application Support.
@@ -152,7 +167,12 @@ public final class AppRouter: Router {
 
     public func show(_ destination: Destination) {
         switch destination {
-        case .today, .review, .mistakes, .library, .insights, .settings:
+        case .today, .review, .mistakes, .library, .insights, .settings, .chat:
+            selection = destination
+            path.removeAll()
+        case .newSkill:
+            // A root, not a push: creating a skill starts a flow, and leaving a half-filled
+            // form behind a back button is how you end up with two half-made skills.
             selection = destination
             path.removeAll()
         default:

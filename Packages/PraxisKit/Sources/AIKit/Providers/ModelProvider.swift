@@ -65,15 +65,24 @@ public struct CompletionRequest: Sendable {
     public let temperature: Double
     public let stopSequences: [String]
     public let timeout: TimeInterval
+    /// Whether a reasoning model may spend output tokens thinking before it answers.
+    ///
+    /// **Off by default, and that default is load-bearing.** A thinking model counts its
+    /// reasoning against `maxOutputTokens`, so one given a tight budget emits a long private
+    /// monologue, hits the cap, and returns *empty content* — which arrives at
+    /// `OutputValidator` as "not JSON" and reads like the model is incapable of following
+    /// the contract. Every capability that parses a schema wants the answer, not the
+    /// reasoning; the handful that produce prose can opt in and raise the budget to match.
+    public let allowsReasoning: Bool
 
     public init(model: String, system: String? = nil, messages: [ChatMessage],
                 jsonSchema: String? = nil, maxOutputTokens: Int = 2048,
                 temperature: Double = 0.7, stopSequences: [String] = [],
-                timeout: TimeInterval = 120) {
+                timeout: TimeInterval = 120, allowsReasoning: Bool = false) {
         self.model = model; self.system = system; self.messages = messages
         self.jsonSchema = jsonSchema; self.maxOutputTokens = maxOutputTokens
         self.temperature = temperature; self.stopSequences = stopSequences
-        self.timeout = timeout
+        self.timeout = timeout; self.allowsReasoning = allowsReasoning
     }
 
     /// Rough count for quota pre-authorisation. Deliberately an over-estimate: refusing a
@@ -154,13 +163,21 @@ public enum ProviderError: Error, Equatable, Sendable {
     case serverError(status: Int)
     case cancelled
     case malformedResponse(String)
+    /// The model used its whole output budget without producing any content.
+    ///
+    /// The signature failure of a reasoning model on a tight `maxOutputTokens`. Named
+    /// because the alternative — an empty string reaching the validator as "not JSON" —
+    /// looks exactly like a model that cannot follow the output contract, and sends you
+    /// rewriting a prompt that was never the problem.
+    case outputBudgetExhausted
 
     /// Whether trying the same model again could plausibly succeed.
     public var isRetryable: Bool {
         switch self {
         case .timeout, .serverError, .unreachable: true
         case .rateLimited: false          // handled by the quota ledger, not by retrying
-        case .unauthorized, .badRequest, .modelNotFound, .cancelled, .malformedResponse: false
+        case .unauthorized, .badRequest, .modelNotFound, .cancelled, .malformedResponse,
+             .outputBudgetExhausted: false
         }
     }
 

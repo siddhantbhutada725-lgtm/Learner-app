@@ -641,6 +641,69 @@ raising the ceiling above `$0.00` re-enables paid routes and T3 with one setting
 | 019 | No DB encryption | Medium *(most debatable)* | Low-medium |
 | 020 | No telemetry | High | Trivial |
 | 021 | Zero spend — local + free tier | High *(user decision)* | Trivial |
+| 022 | Diagnostic probes are not items | High | Low |
+| 023 | The model orders; the app schedules | High | Trivial |
+
+---
+
+## ADR-022: Diagnostic probes are their own thing, not `item` rows
+
+**Context.** M3 needs the diagnostic to ask questions and record answers. `docs/04 §4.4`
+models the diagnostic as a `session` with `kind = 'diagnostic'` whose answers are `attempt`
+rows against `item` rows — but `session`, `item`, and `attempt` all arrive in M4. Waiting
+would mean shipping M3 with no placement at all; building M4's item pipeline early would mean
+designing it before the session engine that shapes it.
+
+**Decision.** A diagnostic probe is a separate, smaller type (`DiagnosticProbe`), stored as
+JSON on `diagnostic_run`, with answers in `diagnostic_response`.
+
+The justification is not only scheduling. **A probe is genuinely not an item**: it is asked
+once, never reviewed, never becomes a card, never enters the Elo pool, and its entire value
+is the number it produces. Giving it the full item schema — options, tests, verification
+tier, concept links, provenance — would model a thing it isn't.
+
+The probe pool is stored verbatim so a resumed run offers the same questions in the same
+order. A diagnostic that resumed with different questions would be a different measurement.
+
+**Consequences.** `FR-DIA-04`'s capture (correctness, latency, confidence) is durable now,
+per `CLAUDE.md` invariant 3. When M4 lands, `diagnostic_run` gains a nullable `session_id`
+by `ALTER TABLE` and the diagnostic becomes a session kind for reporting purposes; the probe
+tables stay. Probes are generated through the existing `generate_items` capability rather
+than a seventeenth entry in the closed registry (ADR-014) — same capability, narrower prompt.
+
+**Also deferred:** `plan_item.session_id`, which `docs/04 §4.3` gives a foreign key to
+`session`. GRDB runs with `foreign_keys = ON`, so declaring a reference to a table that does
+not exist yet fails at the first insert rather than at creation — a trap that would surface
+months later as a plan bug. M4 adds the column additively.
+
+---
+
+## ADR-023: The model proposes an order; the app always owns the calendar
+
+**Context.** `generate_roadmap` could plausibly return a finished schedule — dates, days,
+minutes per day. It is the obvious shape for the output and the one a model will happily
+produce if asked.
+
+**Decision.** The model returns an **ordered list of steps and a rationale, and nothing
+else**. `RoadmapBuilder.plan` packs that order into days against the real minute budget,
+rest days, and horizon.
+
+Two reasons. Models are unreliable at arithmetic over many small constraints, and a plan
+whose days do not add up is worse than no plan — it is wrong in a way that looks right.
+And the packing has to work identically on the `computeLocally` path, which is where this
+capability lands whenever there is no quota, no network, or no model. Having one scheduler
+means the offline plan and the generated plan are the same artifact, differing only in order.
+
+**One check is not waivable:** an order that teaches a concept before its prerequisite is
+rejected outright and the algorithmic order is used instead, with the rejection surfaced.
+The app already knows a correct order, so there is nothing to gain from shipping a broken
+one — see `RoadmapGenerator.Source.modelRejected`.
+
+**Consequences.** The prompt explicitly forbids assigning dates. Provenance is stored
+(`roadmap.generated_by` is `NULL` for the algorithmic path) and shown on S15, because "a
+model ordered this" and "arithmetic ordered this" deserve different scrutiny from the user.
+
+---
 
 **The three that matter most:** ADR-015 (pedagogy in code) defines what the app *is*.
 ADR-009 (event journal) determines what it can become. ADR-004 (MVVM) determines whether it

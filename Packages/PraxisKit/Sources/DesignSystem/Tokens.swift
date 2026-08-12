@@ -49,6 +49,15 @@ public extension Token {
         public static let background = Color(nsColor: .windowBackgroundColor)
         public static let controlBackground = Color(nsColor: .controlBackgroundColor)
 
+        /// A chosen-but-not-focused row. The unemphasized variant on purpose: a diagnostic
+        /// answer is a selection inside a form, not the window's focus.
+        public static let selection = Color(nsColor: .unemphasizedSelectedContentBackgroundColor)
+
+        /// Behind a caveat the user must read but which isn't an error. `systemYellow` is
+        /// semantic and retunes with the OS, so this stays legal under ADR-002 in a way a
+        /// hand-picked amber would not.
+        public static let warningBackground = Color(nsColor: .systemYellow).opacity(0.12)
+
         /// Mastery uses a single-hue sequential ramp, never red/green alone — colour is
         /// never the sole carrier of information (`NFR-USA-06`).
         public static func mastery(_ score: Double) -> Color {
