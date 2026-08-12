@@ -26,7 +26,24 @@ rows ([ADR-022](docs/19-decision-log.md#adr-022-diagnostic-probes-are-their-own-
 and the model may reorder a roadmap but **never** schedules it
 ([ADR-023](docs/19-decision-log.md#adr-023-the-model-proposes-an-order-the-app-always-owns-the-calendar)).
 
-**Verified:** 314 tests. Crash harness green at 200 iterations (249,936 durable writes).
+**Verified:** 316 tests. Crash harness green at 200 iterations (249,936 durable writes).
+
+`M3FlowLiveTests` runs the whole flow against a real model and prints every artifact — the
+fastest way to judge generation quality. **Opt-in, and deliberately outside preflight**: its
+result depends on what the model returns that day, and a milestone gate that depends on a
+model's mood is a gate that gets switched off.
+
+```bash
+PRAXIS_RUN_FLOW=1 swift test --package-path Packages/PraxisKit --filter M3FlowLiveTests
+```
+
+**Dogfooded once (12 Aug 2026), and the finding matters for M4:** the flow completes in ~4.5
+minutes of model time and every structural guarantee holds, but `qwen3:8b` produced only
+**5 prerequisite edges across 18 concepts**, one of them inverted (its expert capstone became
+a prerequisite of a mid-level concept, so the plan scheduled the capstone on day 3). At least
+one probe answer key was wrong. **The graph capability is where to spend free-tier T2 quota**
+— it runs once per skill, and edges are what everything downstream depends on. Full write-up
+in [`docs/17 § R3`](docs/17-risks-and-weaknesses.md).
 
 **Measured:** `qwen3:8b` scores **30%** on `classify_mistake` against the 0.80 bar;
 `llama3.2:1b` scores 20%. Both 10/10 on schema validity, so the contracts layer is fine and

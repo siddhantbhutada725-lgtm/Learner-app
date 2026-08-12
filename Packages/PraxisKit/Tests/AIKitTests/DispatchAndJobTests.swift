@@ -12,6 +12,10 @@ private actor StubProvider: ModelProvider {
     nonisolated let kind: ProviderKind
     private var responses: [Result<String, ProviderError>]
     private(set) var callCount = 0
+    /// Every request as the provider actually received it. A stub that only returns text
+    /// cannot catch the dispatcher mangling what it sends — and one that did exactly that
+    /// shipped in M2, only surfacing against a real Ollama.
+    private(set) var received: [CompletionRequest] = []
 
     init(kind: ProviderKind = .gemini, responses: [Result<String, ProviderError>]) {
         self.kind = kind
@@ -23,6 +27,7 @@ private actor StubProvider: ModelProvider {
 
     func complete(_ request: CompletionRequest) async throws -> CompletionResponse {
         callCount += 1
+        received.append(request)
         let next = responses.isEmpty ? .success("ok") : responses.removeFirst()
         switch next {
         case .success(let text):
@@ -95,6 +100,26 @@ struct ProviderDispatcherTests {
     private func request() -> CompletionRequest {
         CompletionRequest(model: "ignored", system: "sys",
                           messages: [.init(role: .user, content: "hello")])
+    }
+
+    @Test("The outbound request carries the model the router picked")
+    func stampsChosenModel() async throws {
+        let h = try await harness(); defer { h.cleanUp() }
+
+        // Call sites cannot know which model they will get, so they leave this empty. If the
+        // dispatcher doesn't fill it in, a real provider answers "model is required" — which
+        // is precisely what happened until the M3 live flow test caught it.
+        _ = try await h.dispatcher.dispatch(
+            capability: .generateItems,
+            request: CompletionRequest(model: "", messages: [.init(role: .user, content: "hi")],
+                                       allowsReasoning: true),
+            context: RoutingContext())
+
+        let sent = try #require(await h.cloud.received.first)
+        #expect(sent.model == "cloud-model")
+        // Everything else has to survive the rebuild too.
+        #expect(sent.allowsReasoning)
+        #expect(sent.messages.first?.content == "hi")
     }
 
     @Test("A successful dispatch records quota and logs the call")

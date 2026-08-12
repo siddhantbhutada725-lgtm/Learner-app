@@ -147,15 +147,23 @@ public actor ProviderDispatcher {
 
         try await quota.authorize(route.model, estimatedTokens: request.estimatedInputTokens)
 
-        var outbound = request
-        if !route.model.supportsJSONSchema, request.jsonSchema != nil {
-            // Schema goes in the prompt instead; the validator enforces it either way.
-            outbound = CompletionRequest(
-                model: request.model, system: request.system, messages: request.messages,
-                jsonSchema: nil, maxOutputTokens: request.maxOutputTokens,
-                temperature: request.temperature, stopSequences: request.stopSequences,
-                timeout: request.timeout)
-        }
+        // **The router chose the model, so the router stamps it.** Call sites cannot know
+        // which model they will get — that is the whole point of dispatching — so they leave
+        // `request.model` empty and it is filled in here. Rebuilt unconditionally rather
+        // than only in the schema branch: every field has to survive, and a request that
+        // reaches a provider without a model name is rejected by the provider, not by us.
+        let outbound = CompletionRequest(
+            model: route.model.modelID,
+            system: request.system,
+            messages: request.messages,
+            // Schema goes in the prompt instead when unsupported; the validator enforces it
+            // either way.
+            jsonSchema: route.model.supportsJSONSchema ? request.jsonSchema : nil,
+            maxOutputTokens: request.maxOutputTokens,
+            temperature: request.temperature,
+            stopSequences: request.stopSequences,
+            timeout: request.timeout,
+            allowsReasoning: request.allowsReasoning)
 
         let provider = try factory.provider(for: route.model)
         let start = ContinuousClock.now

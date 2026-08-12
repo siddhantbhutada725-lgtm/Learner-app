@@ -75,6 +75,46 @@ particular may prove unusable at T2, in which case: use the strongest free model
 curated problems for maths and generate only for programming. **Decide this empirically at
 M4, not now.**
 
+### Measured, M3 (12 Aug 2026) — the first real end-to-end run
+
+`M3FlowLiveTests` runs "Swift concurrency" through graph → probes → placement → roadmap
+against `qwen3:8b`. **The machinery held; the model's output is the weak link**, in three
+specific ways worth naming because they are what to fix, not general disappointment.
+
+**1. The graph is far too sparse, and that is the expensive failure.** 18 concepts, **5
+prerequisite edges**. Nearly every concept came back unconnected — and edges are the output
+that everything downstream depends on. Ordering, propagation, unlocking, and bottleneck
+analysis all degrade to near-nothing on a disconnected graph. A model that returns good
+concept *names* and no edges has produced a list, not a graph.
+
+**2. One edge was inverted, and it visibly broke the plan.** The model made *"shipping async
+code"* — its own expert-level, 60-minute capstone — a prerequisite of *"actor isolation"*.
+The ordering is correct given that edge, so the capstone landed on **day 3**, before the
+concept it is supposed to conclude. Cycle repair cannot catch this: an inverted edge is
+perfectly acyclic. Only a human reading the graph, or a second model checking edge direction,
+will catch it.
+
+**3. At least one probe answer key is wrong.** A probe asks what is true of `async`
+functions and keys *"They can be called from a synchronous context"* as correct — which is
+not true of a direct call. A wrong key silently places the learner *lower* than they are, and
+the diagnostic has no way to notice. This is `VerifyItem`'s job and it does not exist until
+M4; until then, a placement built on generated probes is provisional in a way the current
+"provisional" label does not capture.
+
+**What actually worked:** every structural guarantee. The persisted graph is acyclic, the
+plan respects prerequisites, the placement recovered the simulated ability to within about
+one standard error (θ 1043 ±99 against a true 1150) and terminated on precision at 13
+questions, tested and inferred stayed separated, and second-hand inferences were labelled as
+such. The roadmap's JSON failed validation and the T0 ordering took over silently and
+correctly — which is exactly the degradation ADR-023 exists for.
+
+**Conclusion for M4 planning:** the concept graph is the capability that most needs a better
+model, and the cheapest fix is not a bigger local model — it is spending free-tier T2 quota
+on `generate_concept_graph`, which is already its preferred tier and is called *once per
+skill*. Edge quality, not concept naming, is the thing to evaluate. An eval set for
+`generate_concept_graph` should score **edge density and edge direction**, not whether the
+concept names look plausible.
+
 ### R4 — The novelty wears off · L4 × I4 = **16**
 
 Learning-tool enthusiasm has a half-life. Week 1 is exciting; week 7 is a chore. This is a
