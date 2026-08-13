@@ -30,6 +30,9 @@ public final class AppEnvironment {
     public let roadmaps: RoadmapRepository
     public let planning: PlanningStore
     public let chat: ChatStore
+    public let sessionRepository: SessionRepository
+    public let itemRepository: ItemRepository
+    public let session: SessionStore
 
     /// Populated by `runLaunchChecks()`. Drives the recovery screen (S20).
     public private(set) var launchReport: LaunchReport?
@@ -65,6 +68,14 @@ public final class AppEnvironment {
         self.planning = PlanningStore(knowledge: repository, diagnostics: diagnostics,
                                       roadmaps: roadmaps, ai: ai, clock: clock)
         self.chat = ChatStore(ai: ai, knowledge: repository, clock: clock)
+
+        let sessionRepository = SessionRepository(database: database, undo: undo,
+                                                  events: events, clock: clock)
+        let itemRepository = ItemRepository(database: database, undo: undo, clock: clock)
+        self.sessionRepository = sessionRepository
+        self.itemRepository = itemRepository
+        self.session = SessionStore(sessions: sessionRepository, items: itemRepository,
+                                    knowledge: repository, ai: ai, clock: clock)
     }
 
     /// Real implementations, wired against Application Support.

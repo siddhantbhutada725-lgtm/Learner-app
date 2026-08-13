@@ -1,0 +1,566 @@
+import Foundation
+import LearningCore
+import Persistence
+import AIKit
+import FeatureSession
+import FeatureToday
+import OSLog
+
+/// Runs the core loop (`UF-04`).
+///
+/// The orchestration lives here because the loop crosses persistence, the item pool, the AI
+/// layer, and two feature targets that must not import each other. Each screen receives a
+/// finished, pure model.
+///
+/// The ordering rule that matters: **the attempt is durable before the UI advances.** Elo,
+/// mastery, and the checkpoint follow it. A crash between them costs a recomputable
+/// projection; a crash before it would cost the user's answer.
+@MainActor
+@Observable
+public final class SessionStore {
+    private let sessions: SessionRepository
+    private let items: ItemRepository
+    private let knowledge: KnowledgeRepository
+    private let ai: AIStore
+    private let clock: any Clock
+    private let logger = Logger(subsystem: "com.sidhant.praxis", category: "session")
+
+    private let planner = SessionPlanner()
+    private let rater = EloRater()
+    private let policy = SessionPolicy()
+
+    public private(set) var screen: SessionScreenModel?
+    public private(set) var today: TodayScreenModel?
+    public private(set) var lastError: String?
+
+    /// Live state. Deliberately not in the screen model: the view renders, it does not
+    /// remember.
+    private struct Live {
+        var sessionID: Int64
+        var skillID: Int64
+        var skillName: String
+        var plan: SessionPlan
+        /// Cached so concept names resolve synchronously while building a screen model.
+        var graph: ConceptGraph
+        var segmentIndex: Int
+        var itemIndex: Int
+        var current: ItemRepository.Loaded?
+        var currentPlanned: PlannedItem?
+        var shownAt: Date
+        var startedAt: Date
+        var hintsUsed: Int
+        var lastAttemptID: Int64?
+        var theta: Double
+        var thetaSE: Double
+        var thetaAtStart: Double
+        var streak: SessionPolicy.Streak
+        /// Steps up or down from what planning chose, driven by the in-session streak
+        /// (`FR-SES-06`). Not a `DifficultyBand`: the adjustment is relative to a target
+        /// that is itself moving as θ updates.
+        var bandOffset: Int
+        var seenItemIDs: Set<Int64>
+        var masteryBefore: [Int64: Double]
+        var itemsDone: Int
+        var wasResumed: Bool
+    }
+    private var live: Live?
+
+    public init(sessions: SessionRepository, items: ItemRepository,
+                knowledge: KnowledgeRepository, ai: AIStore, clock: any Clock) {
+        self.sessions = sessions
+        self.items = items
+        self.knowledge = knowledge
+        self.ai = ai
+        self.clock = clock
+    }
+
+    // MARK: - S01
+
+    /// Builds Today. Cheap enough to call on every appearance.
+    public func loadToday(skills: [Skill]) async {
+        let dateLabel = clock.now.formatted(.dateTime.weekday(.wide).day().month(.wide))
+        let week = await weekSummary()
+
+        // Anything left open past its window is closed before the UI can offer to resume it.
+        _ = try? await sessions.expireStaleSessions()
+
+        if let running = (try? await sessions.resumable()) ?? nil {
+            let session = running.session
+            let total = max(running.segments.count, 1)
+            today = TodayScreenModel(
+                dateLabel: dateLabel,
+                state: .resumable(.init(
+                    sessionID: session.id,
+                    skillName: skills.first { $0.id == session.skillID }?.name ?? "your skill",
+                    itemsDone: session.itemsAttempted,
+                    itemsTotal: max(session.itemsAttempted, total),
+                    startedAgo: session.startedAt.date
+                        .formatted(.relative(presentation: .named)),
+                    expiresIn: (session.pausedAt ?? session.startedAt).date
+                        .addingTimeInterval(policy.resumeWindowSeconds)
+                        .formatted(.relative(presentation: .named)))),
+                week: week)
+            return
+        }
+
+        guard let skill = skills.first(where: { $0.status == .active }) else {
+            today = TodayScreenModel(dateLabel: dateLabel, state: .firstRun, week: week)
+            return
+        }
+
+        do {
+            let (graph, masteries) = try await knowledge.graph(forSkill: skill.id)
+            let recent = try await sessions.recentConcepts(
+                skillID: skill.id, since: clock.now.addingTimeInterval(-2 * 86_400))
+
+            let plan = planner.plan(.init(
+                skillID: skill.id, availableMinutes: 25, graph: graph, masteries: masteries,
+                recentConcepts: recent, theta: Self.overallTheta(masteries), now: clock.now))
+
+            today = TodayScreenModel.ready(plan: plan, skillName: skill.name,
+                                           dateLabel: dateLabel, week: week,
+                                           suggestions: [], banner: nil)
+        } catch {
+            logger.error("today failed: \(String(describing: error))")
+            today = TodayScreenModel(dateLabel: dateLabel, state: .allDone(nextDue: nil),
+                                     week: week)
+            lastError = String(describing: error)
+        }
+    }
+
+    private func weekSummary() async -> TodayScreenModel.Week {
+        // Real rollups arrive with Analytics in M8. Until then this reports the truth it
+        // can cheaply compute rather than inventing a number.
+        TodayScreenModel.Week(sessionsDone: 0, sessionsTarget: 5, focusedMinutes: 0,
+                              targetMinutes: 300, dailyMinutes: Array(repeating: 0, count: 7))
+    }
+
+    // MARK: - Starting and resuming
+
+    public func start(skillID: Int64, minutes: Int, skillName: String) async {
+        screen = SessionScreenModel(skillName: skillName,
+                                    progress: .init(itemsDone: 0, itemsTotal: 0, elapsed: 0,
+                                                    plannedMinutes: minutes),
+                                    stage: .preparing)
+        do {
+            let (graph, masteries) = try await knowledge.graph(forSkill: skillID)
+            let recent = try await sessions.recentConcepts(
+                skillID: skillID, since: clock.now.addingTimeInterval(-2 * 86_400))
+            let theta = Self.overallTheta(masteries)
+
+            let plan = planner.plan(.init(
+                skillID: skillID, availableMinutes: minutes, graph: graph,
+                masteries: masteries, recentConcepts: recent, theta: theta, now: clock.now))
+
+            guard !plan.isEmpty else {
+                screen = SessionScreenModel(
+                    skillName: skillName,
+                    progress: .init(itemsDone: 0, itemsTotal: 0, elapsed: 0,
+                                    plannedMinutes: minutes),
+                    stage: .unavailable(reason: plan.rationale))
+                return
+            }
+
+            let running = try await sessions.begin(plan)
+            live = Live(sessionID: running.session.id, skillID: skillID, skillName: skillName,
+                        plan: plan, graph: graph, segmentIndex: 0, itemIndex: 0, current: nil,
+                        currentPlanned: nil, shownAt: clock.now, startedAt: clock.now,
+                        hintsUsed: 0, lastAttemptID: nil, theta: theta,
+                        thetaSE: Self.overallSE(masteries), thetaAtStart: theta,
+                        streak: .init(), bandOffset: 0, seenItemIDs: [],
+                        masteryBefore: masteries.mapValues(\.score), itemsDone: 0,
+                        wasResumed: false)
+
+            await resolveStage()
+        } catch {
+            logger.error("session start failed: \(String(describing: error))")
+            screen = SessionScreenModel(
+                skillName: skillName,
+                progress: .init(itemsDone: 0, itemsTotal: 0, elapsed: 0,
+                                plannedMinutes: minutes),
+                stage: .unavailable(reason: String(describing: error)))
+        }
+    }
+
+    /// Picks a session back up from its checkpoint (`FR-SES-04`).
+    ///
+    /// The plan is rebuilt rather than stored: it is a pure function of the graph and the
+    /// masteries, and rebuilding it means a resumed session reflects any progress made
+    /// since — including from the very attempts this session already recorded.
+    public func resume(sessionID: Int64, skillName: String) async {
+        do {
+            let running = try await sessions.resume(sessionID: sessionID)
+            guard let skillID = running.session.skillID else { return }
+
+            let (graph, masteries) = try await knowledge.graph(forSkill: skillID)
+            let theta = Self.overallTheta(masteries)
+            let plan = planner.plan(.init(
+                skillID: skillID, availableMinutes: running.session.plannedMinutes,
+                graph: graph, masteries: masteries, theta: theta, now: clock.now))
+
+            let attempts = try await sessions.attempts(sessionID: sessionID)
+            live = Live(sessionID: sessionID, skillID: skillID, skillName: skillName,
+                        plan: plan, graph: graph, segmentIndex: running.resumeIndex, itemIndex: 0,
+                        current: nil, currentPlanned: nil, shownAt: clock.now,
+                        startedAt: running.session.startedAt.date, hintsUsed: 0,
+                        lastAttemptID: nil, theta: theta,
+                        thetaSE: Self.overallSE(masteries), thetaAtStart: theta,
+                        streak: .init(), bandOffset: 0,
+                        seenItemIDs: Set(attempts.map(\.itemID)),
+                        masteryBefore: masteries.mapValues(\.score),
+                        itemsDone: running.session.itemsAttempted, wasResumed: true)
+
+            await resolveStage()
+        } catch {
+            logger.error("resume failed: \(String(describing: error))")
+            lastError = String(describing: error)
+            screen = nil
+        }
+    }
+
+    // MARK: - The loop
+
+    private func resolveStage() async {
+        guard var state = live else { return }
+        guard state.segmentIndex < state.plan.segments.count else {
+            await finish(); return
+        }
+
+        let segment = state.plan.segments[state.segmentIndex]
+        try? await sessions.setSegmentState(.active, sessionID: state.sessionID,
+                                            sortOrder: segment.sortOrder)
+
+        switch segment.kind {
+        case .recap:
+            await finish()
+            return
+
+        case .learn, .example:
+            let concept = segment.conceptID.flatMap { state.graph.concepts[$0] }
+            screen = SessionScreenModel(
+                skillName: state.skillName, progress: progress(state),
+                stage: .learn(.init(
+                    conceptName: concept?.name ?? "This concept",
+                    // Real teaching prose arrives with the tutor capability; the summary is
+                    // what exists now, and claiming more would be a lie in the UI.
+                    body: concept?.summary
+                        ?? "Have a look at this concept, then carry on when you're ready.")),
+                wasResumed: state.wasResumed)
+            live = state
+            return
+
+        case .practice, .quiz, .code, .flashcard:
+            guard state.itemIndex < segment.items.count else {
+                state.segmentIndex += 1
+                state.itemIndex = 0
+                live = state
+                try? await sessions.setSegmentState(.done, sessionID: state.sessionID,
+                                                    sortOrder: segment.sortOrder)
+                await resolveStage()
+                return
+            }
+
+            // FR-SES-06 applied. Planning chose a target from the θ we had *before* the
+            // session; by now θ has moved and the streak has said something about whether
+            // the aim was right. Re-deriving the target here is what makes the adaptation
+            // real — computing a band from the streak and then asking the pool for the
+            // planned one would leave difficulty fixed for the whole session.
+            var planned = segment.items[state.itemIndex]
+            planned.targetRating = rater.targetRating(theta: state.theta)
+                + Double(state.bandOffset) * Self.bandStep
+            planned.band = Self.band(forRating: planned.targetRating)
+
+            guard let loaded = try? await items.select(for: planned, skillID: state.skillID,
+                                                       excluding: state.seenItemIDs) else {
+                // A thin pool is a real, common state — not an error. Skip the slot and
+                // carry on rather than stalling the session on it.
+                state.itemIndex += 1
+                live = state
+                await resolveStage()
+                return
+            }
+
+            state.current = loaded
+            state.currentPlanned = planned
+            state.shownAt = clock.now
+            state.hintsUsed = 0
+            state.seenItemIDs.insert(loaded.id)
+            live = state
+
+            let concept = state.graph.concepts[planned.conceptID]
+            screen = SessionScreenModel(
+                skillName: state.skillName, progress: progress(state),
+                stage: .question(.init(
+                    itemID: loaded.id,
+                    conceptName: concept?.name ?? "",
+                    prompt: loaded.item.prompt,
+                    kind: loaded.item.kind,
+                    options: loaded.options.map { .init(id: $0.sortOrder, body: $0.body) },
+                    hintsUsed: 0,
+                    verificationBadge: loaded.item.verification.badge)),
+                wasResumed: state.wasResumed)
+
+            await checkpoint()
+        }
+    }
+
+    /// Grades an answer, updates both ratings, and records it — durably, before the UI moves.
+    public func answer(option: Int?, text: String?) async {
+        guard var state = live, let loaded = state.current else { return }
+        let now = clock.now
+        let latency = Int(now.timeIntervalSince(state.shownAt) * 1000)
+
+        var score: Double
+        var isCorrect: Bool
+        var method: GradingMethod
+        var grade: FreeTextGrader.Grade?
+
+        if loaded.item.kind.isMultipleChoice {
+            // Objective grading is local and instant. No model, no latency, no cost.
+            isCorrect = loaded.options.first { $0.sortOrder == option }?.isCorrect ?? false
+            score = isCorrect ? 1 : 0
+            method = .exact
+        } else {
+            method = .rubricAI
+            do {
+                grade = try await FreeTextGrader(dispatcher: ai.dispatcher, prompts: ai.prompts)
+                    .grade(question: loaded.item.prompt,
+                           referenceAnswer: loaded.item.answer, rubric: [],
+                           answer: text ?? "", context: RoutingContext())
+                score = grade!.score
+                isCorrect = grade!.isCorrect
+            } catch {
+                logger.error("grading failed: \(String(describing: error))")
+                // Ungraded, not wrong. The attempt is still recorded — losing the answer
+                // because a model was unreachable would be the worse failure.
+                let attempt = Attempt(uuid: UUID(), itemID: loaded.id,
+                                      startedAt: Timestamp(state.shownAt),
+                                      submittedAt: Timestamp(now), latencyMS: latency,
+                                      responseText: text, hintsUsed: state.hintsUsed)
+                state.lastAttemptID = try? await sessions.record(attempt,
+                                                                 sessionID: state.sessionID)
+                live = state
+                screen = SessionScreenModel(
+                    skillName: state.skillName, progress: progress(state),
+                    stage: .feedback(.init(isCorrect: false, score: nil,
+                                           explanation: "This couldn't be graded: "
+                                           + Self.describe(error))),
+                    wasResumed: state.wasResumed)
+                return
+            }
+        }
+
+        // Hint discounting is applied once, by `Attempt.effectiveScore`.
+        let attempt = Attempt(
+            uuid: UUID(), itemID: loaded.id, startedAt: Timestamp(state.shownAt),
+            submittedAt: Timestamp(now), latencyMS: latency, responseText: text,
+            isCorrect: isCorrect, score: score, gradingMethod: method,
+            graderModel: grade?.modelID, feedback: grade?.feedback,
+            hintsUsed: state.hintsUsed, thetaBefore: state.theta)
+
+        let effective = attempt.effectiveScore ?? score
+        let outcome = rater.update(theta: state.theta, thetaSE: state.thetaSE,
+                                   itemRating: loaded.item.eloRating,
+                                   itemN: loaded.item.eloN, score: effective)
+
+        var recorded = attempt
+        recorded.thetaAfter = outcome.learnerTheta
+
+        // Durable, and first. Everything after this is a recomputable projection.
+        state.lastAttemptID = try? await sessions.record(recorded, sessionID: state.sessionID)
+
+        try? await items.updateRating(itemID: loaded.id, rating: outcome.itemRating,
+                                      attempts: loaded.item.eloN + 1)
+        // FR-ITM-05: an unverified item may be practised but must not move mastery.
+        if loaded.item.contributesToMastery {
+            let masteriesNow = (try? await knowledge.masteries(forSkill: state.skillID)) ?? [:]
+            for conceptID in loaded.conceptIDs {
+                let existing = masteriesNow[conceptID] ?? .unknown
+                var updated = existing
+                updated.theta = outcome.learnerTheta
+                updated.thetaSE = outcome.learnerSE
+                updated.evidenceCount = existing.evidenceCount + 1
+                // A measured attempt replaces an inferred estimate. It is no longer a guess.
+                updated.isPropagated = false
+                try? await knowledge.setMastery(updated, conceptID: conceptID)
+            }
+            state.theta = outcome.learnerTheta
+            state.thetaSE = outcome.learnerSE
+        }
+
+        state.streak.record(correct: isCorrect)
+        switch policy.bandChange(for: state.streak) {
+        case .raise: state.bandOffset = min(state.bandOffset + 1, 2); state.streak.reset()
+        case .lower: state.bandOffset = max(state.bandOffset - 1, -2); state.streak.reset()
+        case .hold:  break
+        }
+        state.itemsDone += 1
+        live = state
+
+        screen = SessionScreenModel(
+            skillName: state.skillName, progress: progress(state),
+            stage: .feedback(.init(
+                isCorrect: isCorrect, score: score,
+                correctAnswer: loaded.options.first(where: \.isCorrect)?.body
+                    ?? loaded.item.answer,
+                explanation: loaded.item.explanation ?? grade?.feedback,
+                chosenRationale: loaded.options.first { $0.sortOrder == option && !$0.isCorrect }?
+                    .rationale,
+                rubric: (grade?.criteria ?? []).map {
+                    .init(name: $0.name, met: $0.met, note: $0.note)
+                },
+                thetaDelta: outcome.learnerTheta - attempt.thetaBefore!,
+                modelID: grade?.modelID)),
+            wasResumed: state.wasResumed)
+
+        await checkpoint()
+    }
+
+    public func advance() async {
+        guard var state = live else { return }
+        let segment = state.plan.segments[min(state.segmentIndex, state.plan.segments.count - 1)]
+
+        if segment.kind.usesItems {
+            state.itemIndex += 1
+        } else {
+            try? await sessions.setSegmentState(.done, sessionID: state.sessionID,
+                                                sortOrder: segment.sortOrder)
+            state.segmentIndex += 1
+            state.itemIndex = 0
+        }
+        state.current = nil
+        live = state
+        await resolveStage()
+    }
+
+    public func takeHint() async {
+        guard var state = live, case .question(let question)? = screen?.stage else { return }
+        state.hintsUsed += 1
+        live = state
+        screen = SessionScreenModel(
+            skillName: state.skillName, progress: progress(state),
+            stage: .question(.init(
+                itemID: question.itemID, conceptName: question.conceptName,
+                prompt: question.prompt, kind: question.kind, options: question.options,
+                hintsUsed: state.hintsUsed,
+                verificationBadge: question.verificationBadge)),
+            wasResumed: state.wasResumed)
+    }
+
+    /// `FR-ITM-08`. Re-grades at a higher tier and replaces the feedback in place.
+    public func dispute() async {
+        guard let state = live, let loaded = state.current,
+              let attemptID = state.lastAttemptID else { return }
+        do {
+            let grade = try await FreeTextGrader(dispatcher: ai.dispatcher, prompts: ai.prompts)
+                .grade(question: loaded.item.prompt, referenceAnswer: loaded.item.answer,
+                       rubric: [], answer: "", context: RoutingContext(), escalate: true)
+
+            try await sessions.grade(attemptID: attemptID, score: grade.score,
+                                     isCorrect: grade.isCorrect, method: .rubricAI,
+                                     model: grade.modelID, feedback: grade.feedback,
+                                     wasDisputed: true, sessionID: state.sessionID)
+            screen = SessionScreenModel(
+                skillName: state.skillName, progress: progress(state),
+                stage: .feedback(.init(isCorrect: grade.isCorrect, score: grade.score,
+                                       explanation: grade.feedback,
+                                       rubric: grade.criteria.map {
+                                           .init(name: $0.name, met: $0.met, note: $0.note)
+                                       },
+                                       modelID: grade.modelID)),
+                wasResumed: state.wasResumed)
+        } catch {
+            lastError = Self.describe(error)
+        }
+    }
+
+    // MARK: - Finishing
+
+    private func finish() async {
+        guard let state = live else { return }
+        let running = try? await sessions.running(id: state.sessionID)
+        let session = running?.session
+
+        let masteries = (try? await knowledge.masteries(forSkill: state.skillID)) ?? [:]
+
+        let moved = state.plan.concepts.compactMap { id -> SessionScreenModel.Recap.ConceptDelta? in
+            guard let name = state.graph.concepts[id]?.name else { return nil }
+            let before = state.masteryBefore[id] ?? 0
+            let after = masteries[id]?.score ?? before
+            guard abs(after - before) > 0.01 || state.itemsDone > 0 else { return nil }
+            return .init(conceptID: id, name: name, before: before, after: after)
+        }
+
+        let recap = SessionScreenModel.Recap(
+            focusedMinutes: Int((session?.focusSeconds ?? 0) / 60),
+            itemsAttempted: session?.itemsAttempted ?? state.itemsDone,
+            itemsCorrect: session?.itemsCorrect ?? 0,
+            thetaBefore: state.thetaAtStart,
+            thetaAfter: state.theta,
+            moved: moved,
+            mistakeWorthRemembering: nil,   // the mistake ledger arrives in M6
+            nextAction: moved.contains(where: \.isStillWeak)
+                ? "Come back to \(moved.first { $0.isStillWeak }!.name) — it's still the weak point."
+                : "Nothing scheduled yet. Today will have something for you tomorrow.")
+
+        screen = SessionScreenModel(skillName: state.skillName, progress: progress(state),
+                                    stage: .recap(recap), wasResumed: state.wasResumed)
+
+        try? await sessions.close(sessionID: state.sessionID, state: .completed,
+                                  recap: recap.bandLabel)
+    }
+
+    /// Leaving mid-session pauses rather than discards.
+    public func exit() async {
+        guard let state = live else { screen = nil; return }
+        if screen?.isFinished != true {
+            try? await sessions.pause(sessionID: state.sessionID)
+        }
+        live = nil
+        screen = nil
+    }
+
+    // MARK: - Support
+
+    private func checkpoint() async {
+        guard let state = live else { return }
+        let elapsed = Int(clock.now.timeIntervalSince(state.startedAt))
+        try? await sessions.checkpoint(
+            .init(segmentIndex: state.segmentIndex, itemID: state.current?.id,
+                  elapsedSeconds: elapsed, focusSeconds: elapsed,
+                  at: Timestamp(clock.now)),
+            sessionID: state.sessionID)
+    }
+
+    private func progress(_ state: Live) -> SessionScreenModel.Progress {
+        .init(itemsDone: state.itemsDone, itemsTotal: state.plan.itemCount,
+              elapsed: clock.now.timeIntervalSince(state.startedAt),
+              plannedMinutes: state.plan.plannedMinutes)
+    }
+
+    /// Elo points per step of in-session adjustment. Roughly one difficulty band.
+    static let bandStep = 150.0
+
+    static func band(forRating rating: Double) -> DifficultyBand {
+        DifficultyBand.allCases.min {
+            abs($0.eloSeed - rating) < abs($1.eloSeed - rating)
+        } ?? .medium
+    }
+
+    static func overallTheta(_ masteries: [Int64: Mastery]) -> Double {
+        let measured = masteries.values.filter { $0.evidenceCount > 0 }
+        guard !measured.isEmpty else { return 1200 }
+        return measured.reduce(0) { $0 + $1.theta } / Double(measured.count)
+    }
+
+    static func overallSE(_ masteries: [Int64: Mastery]) -> Double {
+        let measured = masteries.values.filter { $0.evidenceCount > 0 }
+        guard !measured.isEmpty else { return 400 }
+        return max(measured.reduce(0) { $0 + $1.thetaSE } / Double(measured.count), 60)
+    }
+
+    private static func describe(_ error: any Error) -> String {
+        if let error = error as? RoutingFailure { return error.userMessage }
+        return String(describing: error)
+    }
+}

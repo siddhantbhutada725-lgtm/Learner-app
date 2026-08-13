@@ -7,6 +7,7 @@ import FeatureSettings
 import FeatureDiagnostic
 import FeaturePlan
 import FeatureChat
+import FeatureSession
 
 /// The window. A standard three-column split view; session mode will take the window over
 /// entirely in M4 (`docs/05-screens-and-wireframes.md §1`).
@@ -20,6 +21,38 @@ public struct RootView: View {
     }
 
     public var body: some View {
+        Group {
+            // A session is a full-window takeover (docs/05 § S02): the sidebar and the
+            // navigation chrome go away entirely rather than competing with it.
+            if let session = environment.session.screen {
+                sessionTakeover(session)
+            } else {
+                main
+            }
+        }
+    }
+
+    private func sessionTakeover(_ model: SessionScreenModel) -> some View {
+        SessionView(
+            model: model,
+            onAnswer: { option, text in
+                Task { await environment.session.answer(option: option, text: text) }
+            },
+            onAdvance: { Task { await environment.session.advance() } },
+            onHint: { Task { await environment.session.takeHint() } },
+            onAdapt: { _ in },
+            onDispute: { Task { await environment.session.dispute() } },
+            onExit: { Task { await leaveSession() } })
+    }
+
+    /// Leaving pauses the session, then refreshes what Today and the sidebar now show.
+    private func leaveSession() async {
+        await environment.session.exit()
+        await environment.knowledge.loadAll()
+        await environment.session.loadToday(skills: environment.knowledge.skills)
+    }
+
+    private var main: some View {
         NavigationSplitView {
             Sidebar(router: router, knowledge: environment.knowledge)
                 .navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 260)
@@ -60,7 +93,22 @@ public struct RootView: View {
     private func detail(for destination: Destination) -> some View {
         switch destination {
         case .today:
-            TodayView(hasSkills: !environment.knowledge.skills.isEmpty)
+            TodayView(
+                model: environment.session.today,
+                onStart: { skillID, minutes in
+                    let name = environment.knowledge.skills
+                        .first { $0.id == skillID }?.name ?? ""
+                    Task { await environment.session.start(skillID: skillID,
+                                                           minutes: minutes,
+                                                           skillName: name) }
+                },
+                onResume: { sessionID in
+                    Task { await environment.session.resume(sessionID: sessionID,
+                                                            skillName: "") }
+                },
+                onSuggestion: { _ in })
+            .task { await environment.session.loadToday(
+                skills: environment.knowledge.skills) }
 
         case .skill(let id):
             if let model = environment.knowledge.overview(for: id) {
