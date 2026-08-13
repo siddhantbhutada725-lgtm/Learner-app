@@ -104,7 +104,7 @@ public actor BackupService {
         // read are the main file *without* whatever is still sitting in the -wal. The
         // backup would verify, restore, and be quietly missing its most recent data.
         let destination = try DatabaseQueue(path: plainURL.path)
-        try await database.reader.backup(to: destination)
+        try database.reader.backup(to: destination)
         try await destination.writeWithoutTransaction { db in
             try db.execute(sql: "PRAGMA wal_checkpoint(TRUNCATE)")
         }

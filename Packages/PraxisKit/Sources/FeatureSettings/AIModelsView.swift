@@ -5,9 +5,9 @@ import DesignSystem
 /// S17 → AI Models.
 public struct AIModelsView: View {
     private let screen: AIModelsScreen
-    private let onToggleLocalOnly: (Bool) -> Void
+    private let onToggleLocalOnly: @Sendable (Bool) -> Void
 
-    public init(screen: AIModelsScreen, onToggleLocalOnly: @escaping (Bool) -> Void) {
+    public init(screen: AIModelsScreen, onToggleLocalOnly: @escaping @Sendable (Bool) -> Void) {
         self.screen = screen
         self.onToggleLocalOnly = onToggleLocalOnly
     }

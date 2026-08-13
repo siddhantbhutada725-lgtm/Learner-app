@@ -34,7 +34,7 @@ struct PraxisApp: App {
                 // that is lying.
                 Button("Undo") {
                     Task {
-                        try? await environment?.undo.undo()
+                        _ = try? await environment?.undo.undo()
                         await environment?.knowledge.refreshAll()
                     }
                 }
@@ -42,7 +42,7 @@ struct PraxisApp: App {
 
                 Button("Redo") {
                     Task {
-                        try? await environment?.undo.redo()
+                        _ = try? await environment?.undo.redo()
                         await environment?.knowledge.refreshAll()
                     }
                 }

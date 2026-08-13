@@ -72,7 +72,11 @@ public struct RootView: View {
 
         case .settings:
             if let screen = environment.ai.screen {
-                AIModelsView(screen: screen) { environment.ai.setLocalOnlyMode($0) }
+                // The toggle's setter is `@Sendable` (SwiftUI's `Binding` requires it),
+                // so the hop back onto the main actor is explicit rather than assumed.
+                AIModelsView(screen: screen) { value in
+                    Task { @MainActor in environment.ai.setLocalOnlyMode(value) }
+                }
             } else {
                 ProgressView().task { await environment.ai.refresh() }
             }
