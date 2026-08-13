@@ -36,6 +36,9 @@ let package = Package(
         .target(name: "Retrieval", dependencies: ["LearningCore", "Persistence"]),
         .target(name: "Ingestion", dependencies: ["LearningCore", "Retrieval", "Persistence"]),
         .target(name: "Analytics", dependencies: ["LearningCore", "Persistence"]),
+        // Runs generated code in a confined subprocess. Depends on LearningCore only:
+        // nothing here should be able to reach the database. docs/14 §7.
+        .target(name: "Execution", dependencies: ["LearningCore"]),
 
         // ── Presentation ─────────────────────────────────────────────────────────────
         // DesignSystem depends on nothing — it must stay usable from any feature.
@@ -58,7 +61,7 @@ let package = Package(
                 "LearningCore", "Persistence", "AIKit", "Retrieval",
                 "Ingestion", "Analytics", "DesignSystem", "FeatureToday", "FeatureSkills",
                 "FeatureSettings", "FeatureDiagnostic", "FeaturePlan", "FeatureChat",
-                "FeatureSession",
+                "FeatureSession", "Execution",
             ]
         ),
 
@@ -83,6 +86,7 @@ let package = Package(
                                    "TestSupport"]),
         .testTarget(name: "PersistenceTests",  dependencies: ["Persistence", "TestSupport"]),
         .testTarget(name: "AIKitTests",        dependencies: ["AIKit", "TestSupport"]),
+        .testTarget(name: "ExecutionTests",    dependencies: ["Execution"]),
     ],
     swiftLanguageModes: [.v6]
 )

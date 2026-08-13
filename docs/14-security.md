@@ -214,6 +214,42 @@ coding items, and runs your code against tests.
 - If Apple's `container` tool or Docker is present, execution is offered there instead — real
   isolation rather than best-effort.
 
+### Measured, M4 (13 Aug 2026) — what was actually achieved
+
+Built and verified against the real kernel (`CodeRunnerLiveTests`, 18 cases). Four of the
+five controls hold; **one does not, and the list above overstates it.**
+
+| Control | Status |
+|---|---|
+| Separate process | ✅ never in-process, no flag or fast path that is |
+| No network (connect *and* DNS) | ✅ verified denied |
+| No writes outside the working directory | ✅ verified denied |
+| No process spawn — shells included | ✅ verified denied |
+| CPU / file-size / core / NPROC limits | ✅ via `setrlimit` **in the child** |
+| Wall-clock kill, output cap, ephemeral dir | ✅ verified |
+| **No reads outside the temp dir and runtime** | ❌ **not achieved** |
+
+**Reads are not confined.** Every attempt to restrict them to an allowlist left the
+interpreter aborting during start-up: macOS's `/usr/bin/python3` is a shim that re-execs the
+copy inside Xcode, and the set of paths its loader touches was not discoverable cheaply
+enough to justify the fragility of guessing. The compromise is bounded — **with the network
+denied, code that reads a file has nowhere to send it**; the only channel out is stdout,
+which is shown to the user rather than transmitted. It is written down here, asserted by a
+test named `readsAreNotConfined`, and stated in `SandboxProfile`'s doc comment, so it stays a
+known gap rather than a forgotten one.
+
+Three things worth recording for whoever touches this next:
+
+- **`process-exec` cannot be restricted to a single literal path.** The shim re-execs the
+  real binary and the kernel refuses that second exec. Exec is instead granted over a small
+  set of interpreter roots; `/bin` and `/sbin` are absent, which is what keeps every shell
+  unreachable.
+- **`file-map-executable` is required alongside `process-exec`** on recent macOS. Without it
+  exec fails with `Operation not permitted` and no further explanation.
+- **Sandbox rules match the fully resolved path.** `resolvingSymlinksInPath()` leaves `/var`
+  alone, so a profile naming `/var/folders/…` grants nothing while the kernel is checking
+  `/private/var/folders/…`. `realpath(3)` is the only reliable resolution.
+
 **Honest assessment:** `sandbox-exec` is deprecated (though functional and still what Apple's
 own tooling uses internally), and a sandbox escape is not impossible. The residual risk is
 accepted for a personal app, with the container path available for anyone who wants stronger

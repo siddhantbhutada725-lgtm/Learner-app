@@ -16,12 +16,14 @@ let allowed: [String: Set<String>] = [
     "Retrieval":    ["LearningCore", "Persistence"],
     "Ingestion":    ["LearningCore", "Persistence", "Retrieval"],
     "Analytics":    ["LearningCore", "Persistence"],
+    // Deliberately no Persistence: the sandbox has no business reaching the database.
+    "Execution":    ["LearningCore"],
     "DesignSystem": [],
     "TestSupport":  ["LearningCore", "Persistence"],
     "HarnessCLI":   ["LearningCore", "Persistence"],
     "EvalRunner":   ["LearningCore", "Persistence", "AIKit"],
     "AppShell":     ["LearningCore", "Persistence", "AIKit", "Retrieval",
-                     "Ingestion", "Analytics", "DesignSystem"],   // + any Feature*
+                     "Ingestion", "Analytics", "DesignSystem", "Execution"],  // + any Feature*
 
 ]
 
