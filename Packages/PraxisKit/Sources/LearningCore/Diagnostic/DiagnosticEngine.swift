@@ -56,33 +56,24 @@ public struct DiagnosticEngine: Sendable {
 
     // MARK: - The logistic in the Elo metric
 
-    /// d/dθ of the log-odds. 400 Elo points is one logit-decade, so this converts between
-    /// the two metrics everywhere below.
-    static let scale = log(10.0) / 400.0
+    // Forwarders to `AbilityScale`, which owns the curve. The diagnostic and the session
+    // engine must agree about what θ means or the placement aims at one level and the
+    // session then aims at another — so there is exactly one implementation, and these
+    // names are kept because the call sites read better with them.
 
-    /// Probability of a correct response — three-parameter logistic with a = 1.
+    static var scale: Double { AbilityScale.scale }
+
     public static func probability(theta: Double, difficulty: Double,
                                    guessing: Double = 0) -> Double {
-        let base = 1 / (1 + pow(10, (difficulty - theta) / 400))
-        return guessing + (1 - guessing) * base
+        AbilityScale.probability(theta: theta, difficulty: difficulty, guessing: guessing)
     }
 
-    /// Fisher information a probe carries about θ.
-    ///
-    /// Maximised where difficulty meets ability, which is the entire justification for
-    /// adaptive selection: a probe you are certain of the answer to — in either direction —
-    /// measures nothing.
     public static func information(theta: Double, difficulty: Double,
                                    guessing: Double = 0) -> Double {
-        let p = probability(theta: theta, difficulty: difficulty, guessing: guessing)
-        guard p > 0.000_001, p < 0.999_999 else { return 0 }
-        guard guessing > 0 else { return scale * scale * p * (1 - p) }
-        let numerator = (p - guessing) / (1 - guessing)
-        return scale * scale * numerator * numerator * (1 - p) / p
+        AbilityScale.information(theta: theta, difficulty: difficulty, guessing: guessing)
     }
 
-    /// The most information any single probe could carry — the normaliser for selection.
-    static let maxInformation = scale * scale * 0.25
+    static var maxInformation: Double { AbilityScale.maxInformation }
 
     // MARK: - State
 
