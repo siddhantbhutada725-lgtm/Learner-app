@@ -72,12 +72,22 @@ public struct RoutingContext: Sendable {
     /// Settings › AI Models › "Local-only mode". Makes the privacy question moot at a
     /// quality cost, and is available per skill as well as globally.
     public var localOnlyMode: Bool
+    /// Raises the floor for this one request, above the capability's own.
+    ///
+    /// Set when a second opinion is the point rather than an optimisation — a disputed
+    /// grade must be re-judged at a *higher* tier (`FR-ITM-08`), and re-asking the same
+    /// model the same question is not a second opinion, it is the same opinion.
+    ///
+    /// This can only ever narrow the candidate set. It cannot reach a model the gates
+    /// forbid: `DispatchGate` runs afterwards and independently, so raising a floor is
+    /// never a route around the zero-spend or private-data refusals.
+    public var minimumTier: ModelTier?
 
     public init(isOnline: Bool = true, localServerAvailable: Bool = true,
                 dataClasses: Set<DataClass> = [.studyContent],
                 estimatedInputTokens: Int = 1000, latencyBudgetMS: Int? = nil,
                 userOverride: String? = nil, priorFailures: Set<String> = [],
-                localOnlyMode: Bool = false) {
+                localOnlyMode: Bool = false, minimumTier: ModelTier? = nil) {
         self.isOnline = isOnline
         self.localServerAvailable = localServerAvailable
         self.dataClasses = dataClasses
@@ -86,6 +96,7 @@ public struct RoutingContext: Sendable {
         self.userOverride = userOverride
         self.priorFailures = priorFailures
         self.localOnlyMode = localOnlyMode
+        self.minimumTier = minimumTier
     }
 
     /// True when nothing in this request may leave the machine.

@@ -94,10 +94,19 @@ public actor ModelRouter {
                          isDegraded: model.tier < descriptor.preferredTier)
         }
 
+        // A per-request escalation raises *both* bounds. Raising only the floor would be
+        // useless for the case it exists for: `grade_free_text` prefers T1, so T1 is also
+        // its ceiling, and a disputed grade asking for "a higher tier" would find the cloud
+        // model excluded by the ceiling and re-grade with the model that was just disputed
+        // — or find nothing at all. The gates below still decide what is reachable, so this
+        // can widen the table's preference without widening what is permitted.
+        let ceiling = max(descriptor.preferredTier, context.minimumTier ?? descriptor.floorTier)
+        let floor = max(descriptor.floorTier, context.minimumTier ?? descriptor.floorTier)
+
         var candidates = all
             .filter(\.isEnabled)
-            .filter { $0.tier <= descriptor.preferredTier }
-            .filter { $0.tier >= descriptor.floorTier }
+            .filter { $0.tier <= ceiling }
+            .filter { $0.tier >= floor }
             .filter { !context.priorFailures.contains($0.modelID) }
             .filter { gate.permits(model: $0, context: context) }
             .filter { $0.contextTokens > context.estimatedInputTokens }
