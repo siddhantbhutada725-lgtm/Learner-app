@@ -8,17 +8,26 @@
 #
 #   Tools/run-evals                                   classify_mistake on the default model
 #   Tools/run-evals --capability classify_mistake --models qwen3:8b,llama3.2:1b
+#   Tools/run-evals --capability generate_concept_graph --models qwen3:8b \
+#                   --prompt generate_concept_graph_v2
 
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
 CAPABILITY="classify_mistake"
 MODELS="${PRAXIS_TEST_MODEL:-llama3.2:1b}"
+PROMPT=""
+REPEAT=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --capability) CAPABILITY="$2"; shift 2 ;;
     --models)     MODELS="$2"; shift 2 ;;
+    # Score a candidate prompt against the shipped one before it replaces it. The whole
+    # reason prompts are versioned files rather than literals (ADR-018).
+    --prompt)     PROMPT="$2"; shift 2 ;;
+    # Generation varies enormously run to run. One sample measures the dice.
+    --repeat)     REPEAT="$2"; shift 2 ;;
     *) echo "unknown option: $1"; exit 2 ;;
   esac
 done
@@ -34,4 +43,5 @@ swift build --package-path Packages/PraxisKit --product EvalRunner >/dev/null 2>
 }
 
 exec Packages/PraxisKit/.build/debug/EvalRunner \
-  --root "$PWD" --capability "$CAPABILITY" --models "$MODELS"
+  --root "$PWD" --capability "$CAPABILITY" --models "$MODELS" \
+  ${PROMPT:+--prompt "$PROMPT"} ${REPEAT:+--repeat "$REPEAT"}

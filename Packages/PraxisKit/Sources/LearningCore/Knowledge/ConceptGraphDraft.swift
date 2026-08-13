@@ -87,7 +87,7 @@ public struct ConceptGraphDraft: Sendable, Equatable {
     /// pointless anyway: these concepts exist only long enough to run cycle detection and
     /// topological sort, both of which key on `id`. Real UUIDs are assigned by `Persistence`
     /// when the draft is accepted.
-    static let scratchUUID = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+    public static let scratchUUID = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
 
     /// Prerequisite edges only, as a display order.
     public func topologicalNames() -> [String] {
@@ -259,7 +259,10 @@ public struct ConceptGraphNormalizer: Sendable {
     }
 
     /// 1 − normalised Levenshtein distance.
-    static func similarity(_ lhs: String, _ rhs: String) -> Double {
+    ///
+    /// Public alongside `key` for the same reason: matching a model's spelling of a concept
+    /// against a known one is one problem, and the eval harness has to do it too.
+    public static func similarity(_ lhs: String, _ rhs: String) -> Double {
         if lhs == rhs { return 1 }
         if lhs.isEmpty || rhs.isEmpty { return 0 }
 

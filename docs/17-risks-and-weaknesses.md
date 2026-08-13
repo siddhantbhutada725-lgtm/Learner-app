@@ -81,18 +81,14 @@ M4, not now.**
 against `qwen3:8b`. **The machinery held; the model's output is the weak link**, in three
 specific ways worth naming because they are what to fix, not general disappointment.
 
-**1. The graph is far too sparse, and that is the expensive failure.** 18 concepts, **5
-prerequisite edges**. Nearly every concept came back unconnected — and edges are the output
-that everything downstream depends on. Ordering, propagation, unlocking, and bottleneck
-analysis all degrade to near-nothing on a disconnected graph. A model that returns good
-concept *names* and no edges has produced a list, not a graph.
+**1. The graph looked far too sparse:** 18 concepts, **5 prerequisite edges**. Nearly every
+concept came back unconnected.
 
 **2. One edge was inverted, and it visibly broke the plan.** The model made *"shipping async
 code"* — its own expert-level, 60-minute capstone — a prerequisite of *"actor isolation"*.
 The ordering is correct given that edge, so the capstone landed on **day 3**, before the
 concept it is supposed to conclude. Cycle repair cannot catch this: an inverted edge is
-perfectly acyclic. Only a human reading the graph, or a second model checking edge direction,
-will catch it.
+perfectly acyclic.
 
 **3. At least one probe answer key is wrong.** A probe asks what is true of `async`
 functions and keys *"They can be called from a synchronous context"* as correct — which is
@@ -100,6 +96,60 @@ not true of a direct call. A wrong key silently places the learner *lower* than 
 the diagnostic has no way to notice. This is `VerifyItem`'s job and it does not exist until
 M4; until then, a placement built on generated probes is provisional in a way the current
 "provisional" label does not capture.
+
+> ### ⚠️ Findings 1 and 2 were wrong, and the reason matters more than the findings
+>
+> They came from **a single generation**. `Evals/generate_concept_graph` (13 Aug 2026) ran
+> the same prompt and model over three skills, repeatedly, and neither claim survived:
+>
+> | | dogfooding (n=1) | measured |
+> |---|---|---|
+> | edge density | 0.28 | **0.28 – 2.83**, same input |
+> | inverted edges | 1 of 5 | **0**, across every matched pair |
+>
+> Generation on this task varies by **an order of magnitude run to run** at temperature 0.2.
+> The sparse graph was a bad roll; so was the inverted edge. Three separate conclusions were
+> drawn from single samples in two days — sparse graphs, inverted edges, and a "truncation"
+> that turned out to be more variance — and all three were wrong.
+>
+> **This is the same class of error as the reasoning-token artifact in § R7 below**, and it
+> is the one to guard against when reading any of these numbers: a single generation measures
+> the dice. `Tools/run-evals --repeat N` exists because of this, and the graph eval reports
+> density as a range rather than a mean so a wide spread cannot hide inside an average.
+
+### What the graph eval actually shows
+
+Scored on **edges and coverage, not names** — a grader checking whether concept names looked
+sensible would have passed every one of these generations.
+
+**Coverage is the real, stable failure: 15–25%** of uncontroversial reference pairs, across
+every run and both prompt versions. The model omits the core of the subject. Asked for data
+structures and algorithms at *"technical interview depth"* it produced *Variables, Control
+Flow, Loops, Conditionals, Strings, Objects* — an introductory programming syllabus — with no
+dynamic programming, tree traversal, BFS, DFS, or shortest paths. Asked for Swift concurrency
+it never produced structured concurrency, cancellation, `Sendable`, reentrancy, or data races.
+
+**It pads to `target_count` with near-duplicates.** One run returned *actor isolation*,
+*actor isolation rules*, *actor isolation exceptions*, *actor isolation testing*, *actor
+isolation patterns*, *actor isolation best practices*, *actor isolation debugging*, and
+*actor isolation deployment* — eight variants of one idea. `ConceptGraphNormalizer` correctly
+refuses to merge these (they are genuinely different strings, and over-merging is the worse
+error), so they reach the user.
+
+**A prompt revision made it worse, instructively.** `generate_concept_graph_v2.md` leads with
+"what would a practitioner actually list", demotes the count to a guide, and names the padding
+failure explicitly. The model followed the letter and violated the spirit — it padded with
+*compound* qualifiers instead: *"async/await in actors and completion handlers"*, *"async/await
+in actors and nested async functions"*. Coverage did not improve. **The prompt is not the
+lever at 8B.** The file is kept, unshipped, as the record of that experiment.
+
+**Conclusion for M4 planning.** `generate_concept_graph` runs **once per skill** and
+everything downstream depends on it, which makes it the cheapest possible place to spend
+free-tier T2 quota — it is already that capability's preferred tier. Concept *selection*, not
+edge density, is what a better model buys. If T2 is unavailable, the honest fallback is the
+12 seed graphs plus manual authoring, which the capability already declares
+(`whenDegraded: .computeLocally`) — and the M3 review screen exists precisely so a bad graph
+is edited before it is ever persisted.
 
 **What actually worked:** every structural guarantee. The persisted graph is acyclic, the
 plan respects prerequisites, the placement recovered the simulated ability to within about

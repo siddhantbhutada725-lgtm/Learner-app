@@ -37,13 +37,28 @@ model's mood is a gate that gets switched off.
 PRAXIS_RUN_FLOW=1 swift test --package-path Packages/PraxisKit --filter M3FlowLiveTests
 ```
 
-**Dogfooded once (12 Aug 2026), and the finding matters for M4:** the flow completes in ~4.5
-minutes of model time and every structural guarantee holds, but `qwen3:8b` produced only
-**5 prerequisite edges across 18 concepts**, one of them inverted (its expert capstone became
-a prerequisite of a mid-level concept, so the plan scheduled the capstone on day 3). At least
-one probe answer key was wrong. **The graph capability is where to spend free-tier T2 quota**
-— it runs once per skill, and edges are what everything downstream depends on. Full write-up
-in [`docs/17 § R3`](docs/17-risks-and-weaknesses.md).
+**Dogfooded 12 Aug 2026:** the flow completes in ~4.5 minutes of model time and every
+structural guarantee holds.
+
+**Measured properly 13 Aug 2026, and it overturned two of the dogfooding conclusions.**
+`Tools/run-evals --capability generate_concept_graph` scores edges and coverage rather than
+whether concept names look plausible. Edge density swings **0.28–2.83 on identical input**,
+and there were **zero** inverted edges across every matched pair — so the sparse graph and
+the inverted edge that day were both bad rolls, not defects.
+
+**The stable failure is coverage: 15–25%.** The model omits the core of the subject — DSA at
+"interview depth" came back as *Variables, Control Flow, Loops, Conditionals* with no dynamic
+programming, BFS, DFS, or shortest paths — and pads to `target_count` with near-duplicates
+(*actor isolation rules / exceptions / testing / patterns / best practices / debugging*).
+A prompt revision (`generate_concept_graph_v2.md`, kept unshipped as the record) made it
+worse: the model padded with compound qualifiers instead. **The prompt is not the lever at
+8B.** Concept selection is what a better model buys, which is why `generate_concept_graph` is
+the place to spend free-tier T2 quota — it runs once per skill.
+
+> **Read any single generation with suspicion.** Three conclusions were drawn from n=1 in two
+> days and all three were wrong. `--repeat N` exists for this, and the graph eval reports
+> density as a range so a wide spread cannot hide inside a mean.
+> Full write-up in [`docs/17 § R3`](docs/17-risks-and-weaknesses.md).
 
 **Measured:** `qwen3:8b` scores **30%** on `classify_mistake` against the 0.80 bar;
 `llama3.2:1b` scores 20%. Both 10/10 on schema validity, so the contracts layer is fine and

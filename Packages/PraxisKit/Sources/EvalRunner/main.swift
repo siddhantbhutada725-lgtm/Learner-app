@@ -65,6 +65,17 @@ let root = URL(filePath: option("--root") ?? FileManager.default.currentDirector
 let capability = option("--capability") ?? "classify_mistake"
 let models = (option("--models") ?? "llama3.2:1b").split(separator: ",").map(String.init)
 let ollamaURL = URL(string: option("--ollama") ?? "http://localhost:11434")!
+/// Which prompt file to measure. Defaults to the capability's own, but naming another lets
+/// a candidate revision be scored against the shipped one before it replaces it — which is
+/// the point of prompts being versioned files rather than literals (ADR-018).
+let templateID = option("--prompt") ?? capability
+
+// Graphs are not scored like classifications: the answer is a structure, not a label.
+if capability == "generate_concept_graph" {
+    await runGraphEval(root: root, models: models, ollamaURL: ollamaURL,
+                       templateID: templateID,
+                       repeats: Int(option("--repeat") ?? "1") ?? 1)
+}
 
 // MARK: - Load
 
