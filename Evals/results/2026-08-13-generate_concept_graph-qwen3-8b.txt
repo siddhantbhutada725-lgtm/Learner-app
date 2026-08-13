@@ -1,0 +1,34 @@
+generate_concept_graph — 3 skills · template generate_concept_graph
+
+  ✓ swift-concurrency #1: 18 concepts, 19 edges (1.06/concept) · pairs 1✓ 0↔ 0— 7?
+      never produced: task group, structured concurrency, reentrancy, data race, cancellation, sendable/cross-actor, continuation
+  ✗ swift-concurrency #2: 18 concepts, 16 edges (0.89/concept) · pairs 1✓ 1↔ 0— 6?
+      never produced: task group, structured concurrency, reentrancy, cancellation, sendable/cross-actor, continuation
+  ✗ swift-concurrency #3: 16 concepts, 10 edges (0.62/concept) · pairs 1✓ 0↔ 0— 7?
+      never produced: task group, structured concurrency, reentrancy, data race, cancellation, sendable/cross-actor, continuation
+  ✓ dsa #1: 20 concepts, 21 edges (1.05/concept) · pairs 0✓ 0↔ 2— 9?
+      never produced: sorting, sorting, dynamic programming, tree traversal, graph/breadth-first search, graph/shortest path, depth-first search, hash function/hash table, time complexity analysis
+  ✓ dsa #2: 20 concepts, 60 edges (3.00/concept) · pairs 2✓ 0↔ 1— 8?
+      never produced: dynamic programming, tree traversal, binary search tree, breadth-first search, shortest path, depth-first search, hash function/hash table, time complexity analysis
+  ✓ dsa #3: 20 concepts, 20 edges (1.00/concept) · pairs 0✓ 0↔ 2— 9?
+      never produced: sorting, sorting, dynamic programming, tree traversal, graph/breadth-first search, graph/shortest path, depth-first search, hash function/hash table, time complexity analysis
+  ✗ sql #1: 16 concepts, 8 edges (0.50/concept) · pairs 0✓ 0↔ 2— 6?
+      never produced: select, select/where, group by/window function, isolation level, primary key/foreign key, query plan
+  ✗ sql #2: 16 concepts, 14 edges (0.88/concept) · pairs 3✓ 0↔ 1— 4?
+      never produced: window function, isolation level, query plan, query optimisation
+  ✗ sql #3: 16 concepts, 10 edges (0.62/concept) · pairs 3✓ 0↔ 1— 4?
+      never produced: window function, isolation level, query plan, query optimisation
+
+model                    density (min–max)  connected  direction  coverage   p50
+qwen3:8b                   1.11 (0.50–3.00)          89%        92%       15%  106491ms
+
+inverted edges (qwen3:8b):
+  swift-concurrency: “actor isolation” → “actor” (should be the other way)
+
+✓ density 1.11 ≥ 0.90 and direction 92% ≥ 90% — usable graphs at this tier
+
+--- note ---
+The trailing verdict line above came from a binary built before the gate was changed to
+lead on coverage. Under the committed gate this run fails: coverage 15% is far below the
+0.60 bar, and coverage is the number that held still while density swung sixfold.
+Command: Tools/run-evals --capability generate_concept_graph --models qwen3:8b --repeat 3

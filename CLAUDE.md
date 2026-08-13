@@ -40,13 +40,15 @@ PRAXIS_RUN_FLOW=1 swift test --package-path Packages/PraxisKit --filter M3FlowLi
 **Dogfooded 12 Aug 2026:** the flow completes in ~4.5 minutes of model time and every
 structural guarantee holds.
 
-**Measured properly 13 Aug 2026, and it overturned two of the dogfooding conclusions.**
-`Tools/run-evals --capability generate_concept_graph` scores edges and coverage rather than
-whether concept names look plausible. Edge density swings **0.28–2.83 on identical input**,
-and there were **zero** inverted edges across every matched pair — so the sparse graph and
-the inverted edge that day were both bad rolls, not defects.
+**Measured properly 13 Aug 2026 (n=9), and it overturned the dogfooding conclusions.**
+`Tools/run-evals --capability generate_concept_graph --repeat 3` scores edges and coverage
+rather than whether concept names look plausible. Edge density averages **1.11 but ranges
+0.50–3.00 on identical input**, so the sparse graph that day was the bottom of a sixfold
+spread, not the model's behaviour. Direction is **92%** — inversion is real but rare, which
+is worse than either extreme: too infrequent to catch in review, common enough to hit, and
+invisible to cycle repair because an inverted edge is acyclic.
 
-**The stable failure is coverage: 15–25%.** The model omits the core of the subject — DSA at
+**The stable failure is coverage: 15%.** The model omits the core of the subject — DSA at
 "interview depth" came back as *Variables, Control Flow, Loops, Conditionals* with no dynamic
 programming, BFS, DFS, or shortest paths — and pads to `target_count` with near-duplicates
 (*actor isolation rules / exceptions / testing / patterns / best practices / debugging*).

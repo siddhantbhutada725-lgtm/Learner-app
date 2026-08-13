@@ -100,17 +100,28 @@ M4; until then, a placement built on generated probes is provisional in a way th
 > ### ⚠️ Findings 1 and 2 were wrong, and the reason matters more than the findings
 >
 > They came from **a single generation**. `Evals/generate_concept_graph` (13 Aug 2026) ran
-> the same prompt and model over three skills, repeatedly, and neither claim survived:
+> the same prompt and model over three skills, three times each:
 >
-> | | dogfooding (n=1) | measured |
+> | | dogfooding (n=1) | n=9 |
 > |---|---|---|
-> | edge density | 0.28 | **0.28 – 2.83**, same input |
-> | inverted edges | 1 of 5 | **0**, across every matched pair |
+> | edge density | 0.28 | **1.11**, range 0.50 – 3.00 on identical input |
+> | direction | 4 of 5 correct | **92%** — one inversion in thirteen matched pairs |
+> | coverage | not measured | **15%**, and it barely moves |
 >
-> Generation on this task varies by **an order of magnitude run to run** at temperature 0.2.
-> The sparse graph was a bad roll; so was the inverted edge. Three separate conclusions were
-> drawn from single samples in two days — sparse graphs, inverted edges, and a "truncation"
-> that turned out to be more variance — and all three were wrong.
+> Generation on this task varies **sixfold run to run** at temperature 0.2. The sparse graph
+> was the bottom of that range read as if it were the model's behaviour.
+>
+> Inverted edges are the more interesting correction, because **the intermediate reading was
+> also wrong**. At n=4 there were zero inversions and this section briefly claimed the
+> inverted capstone had been a one-off. At n=9 one appeared — *"actor isolation"* before
+> *"actor"*. So inversion is real and rare (~8%), which is worse than either "systematic" or
+> "never": too infrequent to catch in casual review, frequent enough that a user building
+> several skills will hit one, and invisible to cycle repair because an inverted edge is
+> perfectly acyclic.
+>
+> Four conclusions were drawn from too few samples across two days — sparse graphs, inverted
+> edges, a "truncation" that was more variance, and then "zero inversions". All four were
+> wrong, including the one written while correcting the others.
 >
 > **This is the same class of error as the reasoning-token artifact in § R7 below**, and it
 > is the one to guard against when reading any of these numbers: a single generation measures
@@ -122,8 +133,10 @@ M4; until then, a placement built on generated probes is provisional in a way th
 Scored on **edges and coverage, not names** — a grader checking whether concept names looked
 sensible would have passed every one of these generations.
 
-**Coverage is the real, stable failure: 15–25%** of uncontroversial reference pairs, across
-every run and both prompt versions. The model omits the core of the subject. Asked for data
+**Coverage is the real, stable failure: 15%** of uncontroversial reference pairs, and it is
+the one number that does not move — across nine runs, three skills, and both prompt versions
+it stayed inside 15–25% while density swung sixfold. The model omits the core of the subject.
+Asked for data
 structures and algorithms at *"technical interview depth"* it produced *Variables, Control
 Flow, Loops, Conditionals, Strings, Objects* — an introductory programming syllabus — with no
 dynamic programming, tree traversal, BFS, DFS, or shortest paths. Asked for Swift concurrency
