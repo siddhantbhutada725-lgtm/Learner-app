@@ -11,6 +11,12 @@ public struct SessionPlan: Sendable, Equatable {
     /// Why these concepts, in the user's words. Shown on Today before they commit.
     public var rationale: String
 
+    public init(kind: SessionKind, skillID: Int64, plannedMinutes: Int,
+                segments: [PlannedSegment], concepts: [Int64], rationale: String) {
+        self.kind = kind; self.skillID = skillID; self.plannedMinutes = plannedMinutes
+        self.segments = segments; self.concepts = concepts; self.rationale = rationale
+    }
+
     public var estimatedMinutes: Int {
         segments.reduce(0) { $0 + $1.estimatedMinutes }
     }
