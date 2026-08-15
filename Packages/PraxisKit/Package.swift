@@ -87,6 +87,8 @@ let package = Package(
         .testTarget(name: "PersistenceTests",  dependencies: ["Persistence", "TestSupport"]),
         .testTarget(name: "AIKitTests",        dependencies: ["AIKit", "TestSupport"]),
         .testTarget(name: "ExecutionTests",    dependencies: ["Execution"]),
+        // The composition root. Integration bugs live in the wiring, not in the parts.
+        .testTarget(name: "AppShellTests",     dependencies: ["AppShell", "TestSupport"]),
     ],
     swiftLanguageModes: [.v6]
 )
