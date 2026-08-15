@@ -7,8 +7,43 @@ re-litigate them, and don't re-derive rationale that's already written down.
 
 ## Current state
 
-**M3 — Diagnostic & roadmap: complete.** Next is M4 (session engine + code). See
+**M4 — Session engine + code: built, not yet dogfooded.** See
 [`docs/16-roadmap-and-milestones.md`](docs/16-roadmap-and-milestones.md).
+
+M4 shipped: `AbilityScale` (the one 400-point logistic, shared with the diagnostic) ·
+`EloRater` · `SessionPolicy` · `SessionPlanner` + `Interleaver` · `Item`/`Attempt` and the
+verification ladder · schema `v005` (session, session_segment, session_checkpoint, item,
+item_option, item_concept, item_test, attempt, and `plan_item.session_id` deferred from
+v004) · `SessionRepository` · `ItemRepository` · `SessionItemGenerator` · `FreeTextGrader` ·
+S01 Today live · S02 Session · S02c code segment · `CodeRunner` + `SandboxProfile` +
+`ItemVerifier` (the `executed` tier) · `SessionStore` running the loop.
+
+**Verified:** 497 tests. Full preflight green. Crash harness at 200 iterations against v005
+(449,932 durable writes, zero corruption, zero lost writes). The sandbox's refusals are
+verified against the real kernel, not just diffed.
+
+**Still open before M4 can be called done:**
+
+1. **The acceptance criterion is a dogfooding run** — a real 25-minute DSA session with
+   accuracy in the 75–90% band. Nobody has run one.
+2. **No screen has ever been looked at**, in M3 or M4. Screen capture isn't available in the
+   agent session. Every screen model is tested; no pixel is.
+3. **Reads are not confined in the sandbox** ([`docs/14 § 7`](docs/14-security.md) records
+   why and what bounds it). Requiring a Homebrew Python instead of the Xcode shim is the
+   likely route if that matters.
+4. **The code editor is a plain `TextEditor`**, not the TextKit 2 bridge `docs/16` asks for.
+   Invisible at exercise size, visible on a long file.
+
+### What M4 taught, and it is the same lesson twice
+
+**A requirement can be fully unit-tested and still not happen.** Twice in M4 something was
+computed correctly, tested thoroughly, and then never consumed: the in-session difficulty
+band (`FR-SES-06`) was derived from the streak and discarded, and `ItemVerifier` was built,
+tested, and called from nowhere. Both had green tests. `Tests/AppShellTests` exists because
+of this — it drives the real composition root and asserts what reached the database.
+**Grep for callers before believing a feature is wired.**
+
+**M3 — Diagnostic & roadmap: complete.**
 
 M3 shipped: `DiagnosticProbe`/`ProbeOutcome`/`DiagnosticResponse` · `DiagnosticEngine`
 (Fisher-scoring θ updates, max-information selection with a coverage term, three-way

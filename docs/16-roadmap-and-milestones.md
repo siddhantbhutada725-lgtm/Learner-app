@@ -187,6 +187,21 @@ in under 10 minutes, and the placement is one you'd agree with.
 generated coding items are rejected when their reference solution fails, and killing the app
 mid-session restores it exactly.
 
+> **Status: built, not yet dogfooded.** Two of the four are demonstrated —
+> `ItemVerifierLiveTests` rejects an item whose reference solution fails its own tests, and
+> `AppShellTests` interrupts a session and resumes it without losing or double-counting work.
+> The other two are judgements that need a person at the keyboard.
+>
+> Schema numbering: M4's tables are **`v005`**, not the `v003` written above. The document's
+> numbering has been stale since M2 took `v003`.
+>
+> **The lesson worth carrying into M5.** Twice in M4 something was computed correctly, unit
+> tested, and then never consumed — the in-session difficulty band, and the item verifier.
+> Both had green tests; neither did anything. A requirement can be fully tested at the unit
+> level and still not happen, because the tests covered the calculation and nothing covered
+> whether anything called it. `Tests/AppShellTests` was added for this and is where that
+> class of bug now gets caught.
+
 **Why the sandbox can't be deferred here:** without execution, a coding item can only reach
 `cross_model` verification — two models agreeing about code, which is exactly the correlated
 failure mode ([17 § W7](17-risks-and-weaknesses.md#w7--verification-cannot-catch-correlated-errors)).
