@@ -7,8 +7,51 @@ re-litigate them, and don't re-derive rationale that's already written down.
 
 ## Current state
 
-**M4 — Session engine + code: built, not yet dogfooded.** See
-[`docs/16-roadmap-and-milestones.md`](docs/16-roadmap-and-milestones.md).
+**M5 — Memory/FSRS: started. M4's loop was found unrunnable and repaired first.** See
+[`docs/16-roadmap-and-milestones.md`](docs/16-roadmap-and-milestones.md). Schema for M5 is
+**v006** — the `v004` in `docs/16` is stale.
+
+M5 so far: `FSRS` (FSRS-6, ported from the reference implementation) validated against the
+published vectors — the canonical interval sequence, stability/difficulty to 1e-4, the
+learning and relearning ladders, the stability floor, and the interval cap.
+
+**The vector suite was mutation-tested rather than trusted.** Perturbing `w[8]` by 0.0008
+fails 4 of them; disabling the same-day stability branch fails 6. Swapping banker's rounding
+for Swift's default failed **none**, so a test was added that pins it. A first-run pass on an
+exact-value test is a reason to check the test, not to celebrate.
+
+### ⚠️ What the first dogfooding attempt found, before anyone sat down
+
+**A real session was two concept summaries and a recap. Zero questions, zero attempts.**
+Three independent causes, all invisible to a green 497-test suite:
+
+1. **`SessionItemGenerator` had no production caller.** Nothing filled the item pool, ever.
+   `SessionLoopTests` seeds its own items, so it passed. *The M4 lesson, a third time.*
+2. **The app bundle shipped no prompts at all.** `project.yml` never copied `prompts/` into
+   `Contents/Resources`, so every AI capability would have failed at `prompts.render(...)`
+   in the built app while passing in tests, which read them from the repository.
+3. **~1 batch in 3 came back unparseable** from `qwen3:8b` (n=6), and
+   `GenerateSessionItems` passed no `repair:` closure — so a bad batch was a lost batch.
+
+Also fixed: `focus_seconds` was wall-clock (`SessionPolicy.attention` had no callers, so
+`FR-SES-05` was entirely unwired); free-text latency included the grader round trip, which is
+a minute or two locally and lands in the field FSRS reuses as `duration_ms`; `dispute()`
+re-graded an empty string; `resume()` dropped `recentConcepts`; and `ModelRouter` reported
+*any* single-model failure as `quotaExhausted` — so a local model timing out told the user
+their free-tier quota was used up.
+
+**Two tools now exist for the dogfooding loop**, both in `HarnessCLI`:
+
+```bash
+harness plan --db PATH     # what the app would offer, and whether the pool can serve it
+harness seed --db PATH     # a real DSA skill, items generated through the real capability
+```
+
+`plan` earned itself immediately: a hand-picked warm-up list was generating items for the
+wrong concepts, because with no placement the frontier is only the graph's **roots**. `seed`
+now asks `SessionPlanner` instead of guessing.
+
+**M4 — Session engine + code: built, loop repaired, dogfooding in progress.**
 
 M4 shipped: `AbilityScale` (the one 400-point logistic, shared with the diagnostic) ·
 `EloRater` · `SessionPolicy` · `SessionPlanner` + `Interleaver` · `Item`/`Attempt` and the
@@ -25,9 +68,30 @@ verified against the real kernel, not just diffed.
 **Still open before M4 can be called done:**
 
 1. **The acceptance criterion is a dogfooding run** — a real 25-minute DSA session with
-   accuracy in the 75–90% band. Nobody has run one.
+   accuracy in the 75–90% band. The pool is warm and the loop is wired; the run itself has
+   not happened yet.
 2. **No screen has ever been looked at**, in M3 or M4. Screen capture isn't available in the
    agent session. Every screen model is tested; no pixel is.
+3. **Item variety is the open quality question, and it looks like the M3 lesson again.**
+   The first real batch produced seven accurate, well-formed MCQs on Arrays — and seven stems
+   beginning "Which of the following is a correct…", which is precisely what the prompt's
+   VARIETY section forbids. Structure is sound (4 options, exactly one key, real distractor
+   rationales); phrasing is not.
+
+   Worse, **a top-up batch for the same concept came back 6-of-7 duplicates** and was thrown
+   out by the stem-key check, despite the previous stems being passed in as `avoid`. So
+   `avoid` does not work at 8B, and pool depth per concept is bounded by the model's variety
+   rather than by how many batches you run. The dedup layer (`FR-ITM-09`) is what keeps this
+   from reaching the learner — it is doing real work, not defensive work.
+
+   Both observations are **n=1**. `--repeat` before concluding anything, per `docs/17 § R3`.
+4. **`ItemVerifier (live)` fails under CPU load.** Its sandboxed subprocess times out and
+   returns empty output while a local model is generating, which reads as a wrong answer.
+   Passes clean on its own. Preflight and generation should not be run concurrently until
+   the timeouts account for load.
+5. **The plan reserves 6 minutes for teaching that currently takes ten seconds.** `learn` and
+   `example` both render `concept.summary` until the tutor capability exists, so a
+   "25-minute" session budgets 11 items and will finish well short of the clock.
 3. **Reads are not confined in the sandbox** ([`docs/14 § 7`](docs/14-security.md) records
    why and what bounds it). Requiring a Homebrew Python instead of the Xcode shim is the
    likely route if that matters.
@@ -186,6 +250,15 @@ Xcode ▸ Settings ▸ Accounts issues a free development certificate and restor
 storage.
 
 ## Commands
+
+```bash
+# The dogfooding loop. HarnessCLI builds to
+# Packages/PraxisKit/.build/arm64-apple-macosx/debug/HarnessCLI
+DB=~/Library/Containers/com.sidhant.praxis/Data/Library/Application\ Support/Praxis/praxis.sqlite
+harness plan --db "$DB"                 # what a session would contain, and if the pool serves it
+harness seed --db "$DB" --count 7       # a real DSA skill + generated items (minutes per batch)
+open -a "$(ls -d ~/Library/Developer/Xcode/DerivedData/Praxis-*/Build/Products/Debug/Praxis.app | head -1)"
+```
 
 ```bash
 xcodegen generate          # regenerate Praxis.xcodeproj after changing project.yml
