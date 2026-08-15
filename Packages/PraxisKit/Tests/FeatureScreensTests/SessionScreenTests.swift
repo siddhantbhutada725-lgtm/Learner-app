@@ -159,7 +159,7 @@ struct SessionScreenModelTests {
 
     @Test("Only the recap counts as finished")
     func finishedState() {
-        #expect(!model(.preparing).isFinished)
+        #expect(!model(.preparing(note: "")).isFinished)
         #expect(!model(.question(.init(itemID: 1, conceptName: "c", prompt: "q",
                                        kind: .mcq, options: []))).isFinished)
         #expect(model(.recap(recap(attempted: 1, correct: 1))).isFinished)
@@ -168,7 +168,7 @@ struct SessionScreenModelTests {
     @Test("Leaving mid-session pauses; leaving a finished one is done")
     func exitLabel() {
         // The work is durable and resumable for 24 hours either way.
-        #expect(model(.preparing).exitLabel == "Pause and leave")
+        #expect(model(.preparing(note: "")).exitLabel == "Pause and leave")
         #expect(model(.recap(recap(attempted: 1, correct: 1))).exitLabel == "Done")
     }
 }

@@ -124,6 +124,15 @@ public enum RoutingFailure: Error, Equatable, Sendable {
     /// window that was never the problem.
     case contextTooLarge(tokens: Int, largestContext: Int)
 
+    /// Every model that could serve this capability was already tried and failed in this
+    /// dispatch.
+    ///
+    /// Its own case because the alternative was reporting it as `quotaExhausted`, which is
+    /// what the router used to do — and with a single local model configured, *one* timeout
+    /// empties the candidate list, so a slow Ollama call surfaced to the user as "free-tier
+    /// quota is used up" for a model that has no quota and never leaves the machine.
+    case allCandidatesFailed(models: [String])
+
     /// What the user is told. Never "something went wrong".
     public var userMessage: String {
         switch self {
@@ -142,6 +151,10 @@ public enum RoutingFailure: Error, Equatable, Sendable {
             "Unknown capability \(id.rawValue)."
         case .contextTooLarge(let tokens, let largest):
             "This is too long for the models available here — about \(tokens) tokens against a \(largest)-token limit. It needs splitting into smaller pieces."
+        case .allCandidatesFailed(let models):
+            models.count == 1
+                ? "\(models[0]) didn't answer. If it's a local model, check Ollama is running and not still loading."
+                : "None of the available models answered: \(models.joined(separator: ", "))."
         }
     }
 }

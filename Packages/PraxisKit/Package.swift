@@ -70,7 +70,8 @@ let package = Package(
 
         // Driven by Tools/crash-harness.sh. A GUI app cannot be killed mid-write on a
         // schedule; this can, and it exercises the same durability layer that matters.
-        .executableTarget(name: "HarnessCLI", dependencies: ["LearningCore", "Persistence"]),
+        .executableTarget(name: "HarnessCLI",
+                          dependencies: ["LearningCore", "Persistence", "AIKit"]),
 
         // Driven by Tools/run-evals. A model cannot be unit-tested; it is measured against
         // a fixed set of cases and gated on regression (docs/15 § 5).
@@ -88,7 +89,10 @@ let package = Package(
         .testTarget(name: "AIKitTests",        dependencies: ["AIKit", "TestSupport"]),
         .testTarget(name: "ExecutionTests",    dependencies: ["Execution"]),
         // The composition root. Integration bugs live in the wiring, not in the parts.
-        .testTarget(name: "AppShellTests",     dependencies: ["AppShell", "TestSupport"]),
+        // `AIKit` is here for the live test's provider registration only — the deterministic
+        // suite reaches the AI layer through `AppEnvironment`, as the app does.
+        .testTarget(name: "AppShellTests",
+                    dependencies: ["AppShell", "AIKit", "TestSupport"]),
     ],
     swiftLanguageModes: [.v6]
 )

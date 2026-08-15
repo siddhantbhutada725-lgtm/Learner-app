@@ -87,11 +87,12 @@ public struct SessionView: View {
     @ViewBuilder
     private var content: some View {
         switch model.stage {
-        case .preparing:
+        case .preparing(let note):
             VStack(spacing: Token.Space.md) {
                 ProgressView()
-                Text("Putting the session together…")
+                Text(note.isEmpty ? "Putting the session together…" : note)
                     .foregroundStyle(Token.Color_.secondaryLabel)
+                    .multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity, minHeight: 300)
 

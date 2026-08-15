@@ -270,6 +270,38 @@ struct ModelRouterTests {
         #expect(route.model.modelID == "gemini-flash")
     }
 
+    /// The failure a single-local-model setup actually hits.
+    ///
+    /// Before this, a retry after one timeout emptied the candidate list and the router
+    /// reported `quotaExhausted` — for a local model with no quota. The seeding run for the
+    /// first dogfooding session hit it twice and the message sent the reader looking for a
+    /// free-tier window that does not exist.
+    @Test("A model already tried and failed is reported as such, not as quota")
+    func retryAfterFailureIsNotQuota() async throws {
+        let h = try await harness(); defer { h.cleanUp() }
+
+        // Everything that could serve this capability has already failed in this dispatch.
+        let all = await h.catalogue.models()
+        let tried = Set(all.map(\.modelID))
+
+        await #expect(throws: RoutingFailure.self) {
+            _ = try await h.router.route(
+                capability: .classifyMistake,
+                context: RoutingContext(priorFailures: tried))
+        }
+        do {
+            _ = try await h.router.route(
+                capability: .classifyMistake,
+                context: RoutingContext(priorFailures: tried))
+            Issue.record("expected a failure")
+        } catch let failure as RoutingFailure {
+            guard case .allCandidatesFailed = failure else {
+                Issue.record("got \(failure), which blames the wrong thing")
+                return
+            }
+        }
+    }
+
     @Test("Every routing failure has a message worth showing")
     func failuresExplainThemselves() {
         let failures: [RoutingFailure] = [
@@ -278,6 +310,8 @@ struct ModelRouterTests {
             .offline, .noModelConfigured(capability: .generateItems),
             .unknownCapability(.tutorTurn),
             .contextTooLarge(tokens: 40_000, largestContext: 32_768),
+            .allCandidatesFailed(models: ["qwen3:8b"]),
+            .allCandidatesFailed(models: ["a", "b"]),
         ]
         for failure in failures {
             #expect(!failure.userMessage.isEmpty)

@@ -239,6 +239,40 @@ public actor ItemRepository {
         }
     }
 
+    /// How many items `select` could actually return for a concept right now.
+    ///
+    /// Band-agnostic, unlike `poolDepth`, and that is the point: selection picks the item
+    /// nearest the target rating rather than filtering by band, and the target moves during
+    /// a session as difficulty adapts. Counting one band would report a healthy pool while
+    /// the session ran dry, or generate a batch that was never needed.
+    public func availableCount(conceptID: Int64, skillID: Int64) async throws -> Int {
+        let cutoff = Timestamp(clock.now.addingTimeInterval(-policy.noRepeatSeconds)).millis
+        return try await database.read { db in
+            try Int.fetchOne(db, sql: """
+                SELECT COUNT(*) FROM item i
+                  JOIN item_concept ic ON ic.item_id = i.id
+                 WHERE ic.concept_id = ? AND i.skill_id = ?
+                   AND i.deleted_at IS NULL AND i.verification != 'rejected'
+                   AND (i.last_shown_at IS NULL OR i.last_shown_at < ?)
+                """, arguments: [conceptID, skillID, cutoff]) ?? 0
+        }
+    }
+
+    /// Question stems already in the pool for a concept, newest first.
+    ///
+    /// Fed back to the generator as its `avoid` list so a top-up writes genuinely new
+    /// questions rather than rephrasing what is already there.
+    public func existingPrompts(conceptID: Int64, limit: Int = 12) async throws -> [String] {
+        try await database.read { db in
+            try String.fetchAll(db, sql: """
+                SELECT i.prompt_md FROM item i
+                  JOIN item_concept ic ON ic.item_id = i.id
+                 WHERE ic.concept_id = ? AND i.deleted_at IS NULL
+                 ORDER BY i.created_at DESC LIMIT ?
+                """, arguments: [conceptID, limit])
+        }
+    }
+
     /// Items awaiting verification, oldest first. Drives the background verify queue.
     public func needingVerification(skillID: Int64, limit: Int = 20) async throws -> [Item] {
         try await database.read { db in

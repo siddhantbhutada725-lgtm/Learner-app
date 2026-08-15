@@ -20,9 +20,13 @@ let allowed: [String: Set<String>] = [
     "Execution":    ["LearningCore"],
     "DesignSystem": [],
     "TestSupport":  ["LearningCore", "Persistence"],
-    "HarnessCLI":   ["LearningCore", "Persistence"],
+    // AIKit added for `harness seed`, which fills an item pool through the same generator
+    // the app uses — a fake would prove nothing about whether generation works. Same
+    // reasoning as `EvalRunner`, which has always needed it. Both are developer tools
+    // outside the shipped app.
+    "HarnessCLI":   ["LearningCore", "Persistence", "AIKit"],
     "EvalRunner":   ["LearningCore", "Persistence", "AIKit"],
-    "AppShellTests": ["AppShell", "TestSupport"],
+    "AppShellTests": ["AppShell", "AIKit", "TestSupport"],
     "AppShell":     ["LearningCore", "Persistence", "AIKit", "Retrieval",
                      "Ingestion", "Analytics", "DesignSystem", "Execution"],  // + any Feature*
 

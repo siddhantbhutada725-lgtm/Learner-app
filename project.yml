@@ -41,6 +41,14 @@ targets:
     platform: macOS
     sources:
       - path: App
+      # `PromptRegistry` reads these from `Contents/Resources/prompts/capabilities`, and
+      # without this they were never copied — so every AI capability in the built app failed
+      # at `prompts.render(...)` while the same code passed in tests, which read them
+      # straight from the repository. Prompts are versioned files, not string literals
+      # (see CLAUDE.md § Style), which is exactly why they need shipping as resources.
+      - path: prompts
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: PraxisKit
         product: AppShell

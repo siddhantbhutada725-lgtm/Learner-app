@@ -105,6 +105,7 @@ public actor ProviderDispatcher {
 
         for _ in 0..<maxAttempts {
             let route = try await router.route(capability: capability, context: attemptContext)
+            let start = ContinuousClock.now
 
             do {
                 return try await execute(route: route, capability: capability,
@@ -118,9 +119,14 @@ public actor ProviderDispatcher {
                     await quota.recordRateLimit(model: route.model, retryAfter: retryAfter)
                 }
                 await health.recordFailure(modelID: route.model.modelID, error: error)
+                // How long the failure took, not zero. A `timeout` row reading `0 ms` says
+                // the request died instantly, which points at the network or a dead model —
+                // and sends whoever is reading the log after entirely the wrong cause. It
+                // did exactly that once.
                 await logCall(route: route, capability: capability, context: attemptContext,
-                              usage: TokenUsage(), latencyMS: 0, jobID: jobID,
-                              outcome: Self.outcome(for: error))
+                              usage: TokenUsage(),
+                              latencyMS: Int((ContinuousClock.now - start).inMilliseconds),
+                              jobID: jobID, outcome: Self.outcome(for: error))
 
                 attemptContext.priorFailures.insert(route.model.modelID)
             }

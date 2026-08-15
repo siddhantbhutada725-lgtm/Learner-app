@@ -10,8 +10,12 @@ import LearningCore
 public struct SessionScreenModel: Sendable, Equatable {
 
     public enum Stage: Sendable, Equatable {
-        /// Resolving the first item. The one place a spinner is honest.
-        case preparing
+        /// Resolving the first item, or writing the questions the pool doesn't have yet.
+        ///
+        /// The one place a spinner is honest — and it carries a note, because generating a
+        /// batch on a local 8B model takes minutes, and a bare spinner for that long is
+        /// indistinguishable from a hang.
+        case preparing(note: String)
         case learn(Learn)
         case question(Question)
         /// S02c. A coding item, with its editor and test results.

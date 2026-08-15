@@ -49,8 +49,18 @@ public final class SessionStore {
         var currentPlanned: PlannedItem?
         var shownAt: Date
         var startedAt: Date
+        /// Study time actually spent, accumulated in bounded steps (`FR-SES-05`).
+        ///
+        /// Not `now - startedAt`: a session left open while the user makes coffee would
+        /// report the coffee as focus. Each gap is only credited if `SessionPolicy` still
+        /// calls it active, so walking away costs the gap rather than banking it.
+        var focusedSeconds: TimeInterval
+        var lastActivityAt: Date
         var hintsUsed: Int
         var lastAttemptID: Int64?
+        /// The learner's own words on the current item, kept so a dispute re-grades what
+        /// they actually wrote.
+        var lastAnswerText: String?
         var theta: Double
         var thetaSE: Double
         var thetaAtStart: Double
@@ -65,6 +75,11 @@ public final class SessionStore {
         var wasResumed: Bool
     }
     private var live: Live?
+
+    /// The background pool warm-up for whatever Today is currently offering. Cancelled and
+    /// replaced when Today reloads, so switching skills doesn't leave batches generating for
+    /// a plan nobody is going to run.
+    private var topUpTask: Task<Void, Never>?
 
     public init(sessions: SessionRepository, items: ItemRepository,
                 knowledge: KnowledgeRepository, ai: AIStore, clock: any Clock) {
@@ -121,6 +136,12 @@ public final class SessionStore {
             today = TodayScreenModel.ready(plan: plan, skillName: skill.name,
                                            dateLabel: dateLabel, week: week,
                                            suggestions: [], banner: nil)
+
+            // Start writing the questions now, while the user is still reading Today. On a
+            // local model a batch is minutes, and those are minutes they would otherwise
+            // spend watching a spinner after pressing Start.
+            topUpInBackground(plan: plan, graph: graph, skillID: skill.id,
+                              skillName: skill.name)
         } catch {
             logger.error("today failed: \(String(describing: error))")
             today = TodayScreenModel(dateLabel: dateLabel, state: .allDone(nextDue: nil),
@@ -142,7 +163,7 @@ public final class SessionStore {
         screen = SessionScreenModel(skillName: skillName,
                                     progress: .init(itemsDone: 0, itemsTotal: 0, elapsed: 0,
                                                     plannedMinutes: minutes),
-                                    stage: .preparing)
+                                    stage: .preparing(note: ""))
         do {
             let (graph, masteries) = try await knowledge.graph(forSkill: skillID)
             let recent = try await sessions.recentConcepts(
@@ -162,11 +183,19 @@ public final class SessionStore {
                 return
             }
 
+            // The pool is filled before the loop starts, because an empty pool is not a state
+            // the session can recover from — `select` returns nil, every slot is skipped,
+            // and the user gets a recap for a session that never asked them anything. That
+            // is exactly what the app did before this call existed.
+            await fillPool(for: plan, graph: graph, skillID: skillID, skillName: skillName,
+                           minutes: minutes)
+
             let running = try await sessions.begin(plan)
             live = Live(sessionID: running.session.id, skillID: skillID, skillName: skillName,
                         plan: plan, graph: graph, segmentIndex: 0, itemIndex: 0, current: nil,
                         currentPlanned: nil, shownAt: clock.now, startedAt: clock.now,
-                        hintsUsed: 0, lastAttemptID: nil, theta: theta,
+                        focusedSeconds: 0, lastActivityAt: clock.now,
+                        hintsUsed: 0, lastAttemptID: nil, lastAnswerText: nil, theta: theta,
                         thetaSE: Self.overallSE(masteries), thetaAtStart: theta,
                         streak: .init(), bandOffset: 0, seenItemIDs: [],
                         masteryBefore: masteries.mapValues(\.score), itemsDone: 0,
@@ -195,16 +224,24 @@ public final class SessionStore {
 
             let (graph, masteries) = try await knowledge.graph(forSkill: skillID)
             let theta = Self.overallTheta(masteries)
+            // Recent work is excluded on resume for the same reason it is on start: without
+            // it a session picked back up can re-open on exactly the concept it just closed.
+            let recent = try await sessions.recentConcepts(
+                skillID: skillID, since: clock.now.addingTimeInterval(-2 * 86_400))
             let plan = planner.plan(.init(
                 skillID: skillID, availableMinutes: running.session.plannedMinutes,
-                graph: graph, masteries: masteries, theta: theta, now: clock.now))
+                graph: graph, masteries: masteries, recentConcepts: recent, theta: theta,
+                now: clock.now))
 
             let attempts = try await sessions.attempts(sessionID: sessionID)
             live = Live(sessionID: sessionID, skillID: skillID, skillName: skillName,
                         plan: plan, graph: graph, segmentIndex: running.resumeIndex, itemIndex: 0,
                         current: nil, currentPlanned: nil, shownAt: clock.now,
-                        startedAt: running.session.startedAt.date, hintsUsed: 0,
-                        lastAttemptID: nil, theta: theta,
+                        startedAt: running.session.startedAt.date,
+                        // Focus carries over; the gap while the session was away does not.
+                        focusedSeconds: Double(running.session.focusSeconds),
+                        lastActivityAt: clock.now,
+                        hintsUsed: 0, lastAttemptID: nil, lastAnswerText: nil, theta: theta,
                         thetaSE: Self.overallSE(masteries), thetaAtStart: theta,
                         streak: .init(), bandOffset: 0,
                         seenItemIDs: Set(attempts.map(\.itemID)),
@@ -216,6 +253,117 @@ public final class SessionStore {
             logger.error("resume failed: \(String(describing: error))")
             lastError = String(describing: error)
             screen = nil
+        }
+    }
+
+    // MARK: - The item pool
+
+    /// Generates whatever the plan needs and the pool doesn't have (`UF-04`, `FR-ITM-10`).
+    ///
+    /// Synchronous with the session start rather than fire-and-forget, and that is a real
+    /// cost: a batch takes roughly two minutes on a local 8B model, so a cold pool can keep
+    /// the user waiting several of them. The alternative is worse — starting a session that
+    /// silently has no questions in it. `topUpInBackground` exists so that in practice this
+    /// call finds the work already done.
+    ///
+    /// Failures are logged and swallowed on purpose. One concept whose batch didn't parse
+    /// should cost that concept's questions, not the session.
+    private func fillPool(for plan: SessionPlan, graph: ConceptGraph, skillID: Int64,
+                          skillName: String, minutes: Int) async {
+        let needed = Dictionary(plan.segments.flatMap(\.items).map { ($0.conceptID, 1) },
+                                uniquingKeysWith: +)
+        guard !needed.isEmpty else { return }
+
+        // Always a full batch, never just the shortfall. Measured: a top-up for a concept
+        // that already had seven items returned six duplicates and one new question, so
+        // asking for exactly what is missing reliably comes back short.
+        var short: [(concept: Concept, target: Double)] = []
+        for (conceptID, count) in needed.sorted(by: { $0.key < $1.key }) {
+            guard let concept = graph.concepts[conceptID] else { continue }
+            let available = (try? await items.availableCount(conceptID: conceptID,
+                                                             skillID: skillID)) ?? 0
+            guard available < count else { continue }
+            let target = plan.segments.flatMap(\.items)
+                .first { $0.conceptID == conceptID }?.targetRating ?? 1200
+            short.append((concept, target))
+        }
+        guard !short.isEmpty else { return }
+
+        let generator = SessionItemGenerator(dispatcher: ai.dispatcher, prompts: ai.prompts)
+        for (index, need) in short.enumerated() {
+            screen = SessionScreenModel(
+                skillName: skillName,
+                progress: .init(itemsDone: 0, itemsTotal: 0, elapsed: 0,
+                                plannedMinutes: minutes),
+                stage: .preparing(note: short.count == 1
+                    ? "Writing questions on \(need.concept.name)…\nThis takes a couple of "
+                      + "minutes the first time — they're saved for next time."
+                    : "Writing questions on \(need.concept.name)… (\(index + 1) of "
+                      + "\(short.count))\nThis takes a couple of minutes the first time — "
+                      + "they're saved for next time."))
+
+            await generate(need.concept, targetRating: need.target, skillID: skillID,
+                           skillName: skillName, generator: generator)
+        }
+    }
+
+    /// One batch for one concept, stored. Separated so both the blocking and the background
+    /// path generate identically.
+    ///
+    /// The `avoid` list is passed and is **not** sufficient: measured against `qwen3:8b`, a
+    /// top-up given the twelve existing stems returned six near-duplicates of them anyway.
+    /// What actually protects the learner is `ItemRepository.insert`'s stem-key check, which
+    /// dropped all six. Keep both — the list costs nothing and helps on a better model.
+    private func generate(_ concept: Concept, targetRating: Double, skillID: Int64,
+                          skillName: String, generator: SessionItemGenerator) async {
+        do {
+            let avoid = (try? await items.existingPrompts(conceptID: concept.id)) ?? []
+            let result = try await generator.generate(
+                skillID: skillID, skillName: skillName, concept: concept,
+                targetRating: targetRating,
+                // The nonce is what makes a top-up produce new questions rather than being
+                // deduplicated against the previous batch for the same concept and band.
+                nonce: avoid.count,
+                avoidPrompts: avoid,
+                context: ai.context())
+            let inserted = try await items.insert(result.drafts)
+            logger.info("""
+                generated \(inserted.count) item(s) for “\(concept.name)” \
+                via \(result.modelID), \(result.rejected.count) rejected
+                """)
+        } catch {
+            logger.error("""
+                item generation failed for “\(concept.name)”: \(String(describing: error))
+                """)
+            lastError = Self.describe(error)
+        }
+    }
+
+    /// Warms the pool for the plan Today is offering, without blocking anything.
+    ///
+    /// This is what should normally do the work: the user reads Today, decides, and presses
+    /// Start — and by then the questions exist. `fillPool` then finds nothing to do.
+    private func topUpInBackground(plan: SessionPlan, graph: ConceptGraph, skillID: Int64,
+                                   skillName: String) {
+        guard !plan.isEmpty else { return }
+        topUpTask?.cancel()
+        topUpTask = Task { [weak self] in
+            guard let self else { return }
+            let needed = Dictionary(plan.segments.flatMap(\.items).map { ($0.conceptID, 1) },
+                                    uniquingKeysWith: +)
+            let generator = SessionItemGenerator(dispatcher: ai.dispatcher,
+                                                 prompts: ai.prompts)
+            for (conceptID, count) in needed.sorted(by: { $0.key < $1.key }) {
+                if Task.isCancelled { return }
+                guard let concept = graph.concepts[conceptID] else { continue }
+                let available = (try? await items.availableCount(conceptID: conceptID,
+                                                                 skillID: skillID)) ?? 0
+                guard available < count else { continue }
+                let target = plan.segments.flatMap(\.items)
+                    .first { $0.conceptID == conceptID }?.targetRating ?? 1200
+                await generate(concept, targetRating: target, skillID: skillID,
+                               skillName: skillName, generator: generator)
+            }
         }
     }
 
@@ -400,6 +548,9 @@ public final class SessionStore {
         var method: GradingMethod
         var grade: FreeTextGrader.Grade?
 
+        state.lastAnswerText = text
+        live = state
+
         if loaded.item.kind.isMultipleChoice {
             // Objective grading is local and instant. No model, no latency, no cost.
             isCorrect = loaded.options.first { $0.sortOrder == option }?.isCorrect ?? false
@@ -435,8 +586,12 @@ public final class SessionStore {
             }
         }
 
+        // `now` is the moment they submitted, not the moment grading finished. Passing it
+        // through matters: rubric grading takes a minute or two on a local model, and
+        // recomputing the timestamp inside `recordGrade` would record that as time the
+        // learner spent thinking. The same field is FSRS's `review.duration_ms` in M5.
         await recordGrade(score: score, isCorrect: isCorrect, method: method,
-                          text: text, grade: grade)
+                          text: text, grade: grade, submittedAt: now)
     }
 
     /// The one path every graded answer takes, whatever produced the score.
@@ -445,10 +600,12 @@ public final class SessionStore {
     /// mastery gating, and the streak behave identically for all three. A second copy of
     /// this for code would be a second place for the ordering to drift.
     private func recordGrade(score: Double, isCorrect: Bool, method: GradingMethod,
-                             text: String?, grade: FreeTextGrader.Grade?) async {
+                             text: String?, grade: FreeTextGrader.Grade?,
+                             submittedAt: Date? = nil) async {
         guard var state = live, let loaded = state.current else { return }
-        let now = clock.now
+        let now = submittedAt ?? clock.now
         let latency = Int(now.timeIntervalSince(state.shownAt) * 1000)
+        creditFocus(&state, at: now)
 
         // Hint discounting is applied once, by `Attempt.effectiveScore`.
         let attempt = Attempt(
@@ -517,6 +674,9 @@ public final class SessionStore {
 
     public func advance() async {
         guard var state = live else { return }
+        // Reading an explanation or a learn segment is study; the wait before clicking is
+        // only study if they were actually there for it.
+        creditFocus(&state, at: clock.now)
         let segment = state.plan.segments[min(state.segmentIndex, state.plan.segments.count - 1)]
 
         if segment.kind.usesItems {
@@ -551,9 +711,13 @@ public final class SessionStore {
         guard let state = live, let loaded = state.current,
               let attemptID = state.lastAttemptID else { return }
         do {
+            // The learner's actual words. Passing an empty string here — as this did — asks
+            // a better model to re-grade nothing, which can only ever confirm the mark it
+            // was disputed for.
             let grade = try await FreeTextGrader(dispatcher: ai.dispatcher, prompts: ai.prompts)
                 .grade(question: loaded.item.prompt, referenceAnswer: loaded.item.answer,
-                       rubric: [], answer: "", context: RoutingContext(), escalate: true)
+                       rubric: [], answer: state.lastAnswerText ?? "",
+                       context: ai.context(), escalate: true)
 
             try await sessions.grade(attemptID: attemptID, score: grade.score,
                                      isCorrect: grade.isCorrect, method: .rubricAI,
@@ -576,7 +740,14 @@ public final class SessionStore {
     // MARK: - Finishing
 
     private func finish() async {
-        guard let state = live else { return }
+        guard var state = live else { return }
+        // The last stretch — reading the final explanation — is only credited by a
+        // checkpoint, and `close` does not write focus. Without this the session's focus
+        // time is whatever it was at the second-to-last answer.
+        creditFocus(&state, at: clock.now)
+        live = state
+        await checkpoint()
+
         let running = try? await sessions.running(id: state.sessionID)
         let session = running?.session
 
@@ -611,8 +782,12 @@ public final class SessionStore {
 
     /// Leaving mid-session pauses rather than discards.
     public func exit() async {
-        guard let state = live else { screen = nil; return }
+        topUpTask?.cancel()
+        guard var state = live else { screen = nil; return }
         if screen?.isFinished != true {
+            creditFocus(&state, at: clock.now)
+            live = state
+            await checkpoint()
             try? await sessions.pause(sessionID: state.sessionID)
         }
         live = nil
@@ -626,9 +801,24 @@ public final class SessionStore {
         let elapsed = Int(clock.now.timeIntervalSince(state.startedAt))
         try? await sessions.checkpoint(
             .init(segmentIndex: state.segmentIndex, itemID: state.current?.id,
-                  elapsedSeconds: elapsed, focusSeconds: elapsed,
+                  elapsedSeconds: elapsed, focusSeconds: Int(state.focusedSeconds),
                   at: Timestamp(clock.now)),
             sessionID: state.sessionID)
+    }
+
+    /// Credits the time since the last thing the user did, if it still counts as studying
+    /// (`FR-SES-05`).
+    ///
+    /// This is the whole of focus accounting, and it is deliberately coarse: the app cannot
+    /// see the window's focus state from here, so it infers presence from activity. A gap
+    /// past the idle threshold is dropped rather than clamped — the user was not there, and
+    /// crediting a capped version of an absence is still crediting an absence.
+    private func creditFocus(_ state: inout Live, at now: Date) {
+        let gap = now.timeIntervalSince(state.lastActivityAt)
+        if gap > 0, policy.attention(idleFor: gap) == .active {
+            state.focusedSeconds += gap
+        }
+        state.lastActivityAt = now
     }
 
     private func progress(_ state: Live) -> SessionScreenModel.Progress {

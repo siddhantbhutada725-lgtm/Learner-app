@@ -13,11 +13,11 @@ import Persistence
 // of rows present — so a torn write, a lost transaction, or a duplicated row all fail
 // loudly rather than being invisible.
 
-enum Mode: String { case write, verify }
+enum Mode: String { case write, verify, seed, plan }
 
 let arguments = CommandLine.arguments
 guard arguments.count >= 2, let mode = Mode(rawValue: arguments[1]) else {
-    FileHandle.standardError.write(Data("usage: harness <write|verify> --db PATH\n".utf8))
+    FileHandle.standardError.write(Data("usage: harness <write|verify|seed|plan> --db PATH\n".utf8))
     exit(2)
 }
 
@@ -35,6 +35,22 @@ let url = URL(filePath: dbPath)
 let clock = SystemClock()
 
 switch mode {
+case .plan:
+    // What the app would offer, and whether the pool can serve it. Read-only.
+    try await PlanPreview.run(databaseURL: url,
+                              minutes: option("--minutes").flatMap(Int.init) ?? 25)
+
+case .seed:
+    // Puts a studiable DSA skill into a database, through the same repositories and the
+    // same generator the app uses. See `Seed` for why the graph is hand-written.
+    let model = option("--model") ?? "qwen3:8b"
+    let prompts = option("--prompts").map { URL(filePath: $0) }
+        ?? URL(filePath: FileManager.default.currentDirectoryPath)
+            .appending(path: "prompts/capabilities")
+    let count = option("--count").flatMap(Int.init) ?? 6
+    try await Seed.run(databaseURL: url, model: model, promptsDirectory: prompts,
+                       itemsPerConcept: count)
+
 case .write:
     let database = try AppDatabase(url: url)
     let journal = SQLiteEventJournal(database: database)

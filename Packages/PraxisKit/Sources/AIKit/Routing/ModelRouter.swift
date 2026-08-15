@@ -202,7 +202,15 @@ public actor ModelRouter {
             return .paidModelBlocked(model: inTier.first { !$0.isFree }!.modelID)
         }
 
-        // Everything was filtered by quota. Report when the soonest window reopens.
+        // Already-tried-and-failed is checked before quota, because it is the reason that
+        // fits when only one model is configured — and reporting a local model's timeout as
+        // a free-tier quota problem sends the user after a fix that does not exist.
+        let exhausted = inTier.filter { context.priorFailures.contains($0.modelID) }
+        if exhausted.count == inTier.count, !exhausted.isEmpty {
+            return .allCandidatesFailed(models: exhausted.map(\.modelID).sorted())
+        }
+
+        // Everything else was filtered by quota. Report when the soonest window reopens.
         var soonest: Timestamp?
         for model in inTier where !model.tier.isUnlimited {
             if let reset = await quota.nextReset(for: model) {

@@ -94,7 +94,18 @@ public struct SessionItemGenerator: Sendable {
             capability: .generateItems,
             request: CompletionRequest(
                 model: "", messages: [.init(role: .user, content: rendered.text)],
-                maxOutputTokens: 4096, temperature: 0.5, timeout: 180),
+                // Headroom, not a fix for anything observed: measured against `qwen3:8b`,
+                // a six-item batch spends ~1,600 output tokens, so eight should land near
+                // 2,100 and 4,096 was never the binding constraint. Raised anyway because
+                // the margin is free and a batch truncated mid-array fails validation for
+                // a reason that has nothing to do with the questions.
+                //
+                // The timeout is measured too: batches take 130–190 s on `qwen3:8b`, and one
+                // exceeded a 240 s ceiling once the machine was also running tests. A
+                // generation timeout costs two minutes and returns nothing, so the ceiling
+                // wants real headroom over the observed spread, not a round number just
+                // above the mean.
+                maxOutputTokens: 8192, temperature: 0.5, timeout: 420),
             context: context)
 
         let outcome = try await validator.validate(
@@ -103,6 +114,24 @@ public struct SessionItemGenerator: Sendable {
                 guard !payload.items.isEmpty else {
                     throw OutputValidator.Failure.semantic("no items were returned")
                 }
+            },
+            // Measured, n=6 against `qwen3:8b`: two batches came back unparseable — one with
+            // a stray `,"` closing every options array, one ending mid-structure with
+            // `done_reason: stop` and 1,578 tokens spent, so malformation both times rather
+            // than truncation. Roughly a third of batches, and without this the whole batch
+            // is discarded — which shows up as a session that silently runs short rather
+            // than as a generation problem. `GenerateConceptGraph` has had a repair pass
+            // since M3; the capability that runs on every session did not.
+            repair: { complaint in
+                let repairRequest = CompletionRequest(
+                    model: "", messages: [
+                        .init(role: .user, content: rendered.text),
+                        .init(role: .assistant, content: response.text),
+                        .init(role: .user, content: complaint),
+                    ], maxOutputTokens: 8192, temperature: 0, timeout: 420)
+                return try await dispatcher.dispatch(capability: .generateItems,
+                                                     request: repairRequest,
+                                                     context: context).text
             })
 
         var drafts: [ItemRepository.Draft] = []
