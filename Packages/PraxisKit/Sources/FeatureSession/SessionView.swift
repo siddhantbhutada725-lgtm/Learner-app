@@ -7,6 +7,8 @@ import DesignSystem
 public struct SessionView: View {
     private let model: SessionScreenModel
     private let onAnswer: (Int?, String?) -> Void        // option index, or free text
+    private let onRunCode: (String) -> Void
+    private let onSubmitCode: (String) -> Void
     private let onAdvance: () -> Void
     private let onHint: () -> Void
     private let onAdapt: (SessionScreenModel.Learn.Adaptation) -> Void
@@ -18,6 +20,8 @@ public struct SessionView: View {
 
     public init(model: SessionScreenModel,
                 onAnswer: @escaping (Int?, String?) -> Void,
+                onRunCode: @escaping (String) -> Void = { _ in },
+                onSubmitCode: @escaping (String) -> Void = { _ in },
                 onAdvance: @escaping () -> Void,
                 onHint: @escaping () -> Void,
                 onAdapt: @escaping (SessionScreenModel.Learn.Adaptation) -> Void,
@@ -25,6 +29,8 @@ public struct SessionView: View {
                 onExit: @escaping () -> Void) {
         self.model = model
         self.onAnswer = onAnswer
+        self.onRunCode = onRunCode
+        self.onSubmitCode = onSubmitCode
         self.onAdvance = onAdvance
         self.onHint = onHint
         self.onAdapt = onAdapt
@@ -94,6 +100,10 @@ public struct SessionView: View {
 
         case .question(let question):
             questionSegment(question)
+
+        case .code(let code):
+            CodeSegmentView(model: code, onRun: onRunCode, onSubmit: onSubmitCode,
+                            onHint: onHint)
 
         case .feedback(let feedback):
             feedbackSegment(feedback)

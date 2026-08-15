@@ -2,6 +2,7 @@ import Foundation
 import LearningCore
 import Persistence
 import AIKit
+import Execution
 import FeatureSession
 import FeatureToday
 import OSLog
@@ -287,6 +288,15 @@ public final class SessionStore {
             state.seenItemIDs.insert(loaded.id)
             live = state
 
+            if loaded.item.kind.requiresTests {
+                screen = SessionScreenModel(
+                    skillName: state.skillName, progress: progress(state),
+                    stage: .code(codeSegment(for: loaded)),
+                    wasResumed: state.wasResumed)
+                await checkpoint()
+                return
+            }
+
             let concept = state.graph.concepts[planned.conceptID]
             screen = SessionScreenModel(
                 skillName: state.skillName, progress: progress(state),
@@ -301,6 +311,81 @@ public final class SessionStore {
                 wasResumed: state.wasResumed)
 
             await checkpoint()
+        }
+    }
+
+    // MARK: - S02c
+
+    private func codeSegment(for loaded: ItemRepository.Loaded,
+                             runState: CodeSegmentModel.RunState = .idle,
+                             rows: [CodeSegmentModel.TestRow]? = nil,
+                             stdout: String = "", stderr: String = "",
+                             layers: [String] = []) -> CodeSegmentModel {
+        let available = Runtime.named(loaded.item.language) != nil && CodeRunner.isSupported
+        return CodeSegmentModel(
+            prompt: loaded.item.prompt,
+            language: loaded.item.language ?? "text",
+            starterCode: loaded.item.starterCode ?? "",
+            tests: rows ?? CodeSegmentModel.rows(from: loaded.tests),
+            hints: CodeSegmentModel.hints(loaded.item.explanation.map { [$0] } ?? [],
+                                          revealed: live?.hintsUsed ?? 0),
+            runState: available ? runState : .unavailable(
+                "Code can't be run here — \(loaded.item.language ?? "this language") isn't "
+                + "one this app executes, or the sandbox is unavailable."),
+            stdout: stdout, stderr: stderr, appliedLayers: layers,
+            verificationBadge: loaded.item.verification.badge)
+    }
+
+    /// ⌘R. Runs against the visible cases only — this is the learner's own explicit action,
+    /// not a graded submission.
+    public func runCode(_ source: String) async {
+        guard let state = live, let loaded = state.current else { return }
+        screen = SessionScreenModel(
+            skillName: state.skillName, progress: progress(state),
+            stage: .code(codeSegment(for: loaded, runState: .running)),
+            wasResumed: state.wasResumed)
+
+        let visible = loaded.tests.filter { !$0.isHidden }
+        let outcome = await ItemVerifier().grade(submission: source,
+                                                 language: loaded.item.language,
+                                                 tests: visible)
+        screen = SessionScreenModel(
+            skillName: state.skillName, progress: progress(state),
+            stage: .code(codeSegment(
+                for: loaded,
+                runState: .finished(passed: outcome.results.filter(\.passed).count,
+                                    total: visible.count),
+                rows: Self.rows(loaded.tests, outcome.results))),
+            wasResumed: state.wasResumed)
+    }
+
+    /// ⌘⏎. Runs every case, hidden ones included, and records the attempt.
+    public func submitCode(_ source: String) async {
+        guard let state = live, let loaded = state.current else { return }
+        let outcome = await ItemVerifier().grade(submission: source,
+                                                 language: loaded.item.language,
+                                                 tests: loaded.tests)
+        // Routed through the same path as any other answer, so Elo, mastery, durability,
+        // and the session tally all behave identically for code.
+        await recordGrade(score: outcome.score,
+                          isCorrect: outcome.score >= 0.999,
+                          method: .testRun, text: source, grade: nil)
+    }
+
+    /// Merges run results back onto the rows, keeping hidden cases opaque.
+    private static func rows(_ tests: [ItemTest],
+                             _ results: [ItemVerifier.CaseResult])
+        -> [CodeSegmentModel.TestRow] {
+        let byIndex = Dictionary(results.map { ($0.index, $0) }, uniquingKeysWith: { a, _ in a })
+        return CodeSegmentModel.rows(from: tests).map { row in
+            guard let result = byIndex[row.id] else { return row }
+            return CodeSegmentModel.TestRow(
+                id: row.id, input: row.input, expected: row.expected, isHidden: row.isHidden,
+                state: row.isHidden
+                    ? .hiddenResult(passed: result.passed)
+                    : (result.passed ? .passed
+                                     : .failed(actual: result.actual,
+                                               message: result.failureMessage)))
         }
     }
 
@@ -349,6 +434,21 @@ public final class SessionStore {
                 return
             }
         }
+
+        await recordGrade(score: score, isCorrect: isCorrect, method: method,
+                          text: text, grade: grade)
+    }
+
+    /// The one path every graded answer takes, whatever produced the score.
+    ///
+    /// MCQ, rubric, and test-run submissions all land here so that durability ordering, Elo,
+    /// mastery gating, and the streak behave identically for all three. A second copy of
+    /// this for code would be a second place for the ordering to drift.
+    private func recordGrade(score: Double, isCorrect: Bool, method: GradingMethod,
+                             text: String?, grade: FreeTextGrader.Grade?) async {
+        guard var state = live, let loaded = state.current else { return }
+        let now = clock.now
+        let latency = Int(now.timeIntervalSince(state.shownAt) * 1000)
 
         // Hint discounting is applied once, by `Attempt.effectiveScore`.
         let attempt = Attempt(
@@ -404,12 +504,11 @@ public final class SessionStore {
                 correctAnswer: loaded.options.first(where: \.isCorrect)?.body
                     ?? loaded.item.answer,
                 explanation: loaded.item.explanation ?? grade?.feedback,
-                chosenRationale: loaded.options.first { $0.sortOrder == option && !$0.isCorrect }?
-                    .rationale,
+                chosenRationale: nil,
                 rubric: (grade?.criteria ?? []).map {
                     .init(name: $0.name, met: $0.met, note: $0.note)
                 },
-                thetaDelta: outcome.learnerTheta - attempt.thetaBefore!,
+                thetaDelta: outcome.learnerTheta - (attempt.thetaBefore ?? outcome.learnerTheta),
                 modelID: grade?.modelID)),
             wasResumed: state.wasResumed)
 

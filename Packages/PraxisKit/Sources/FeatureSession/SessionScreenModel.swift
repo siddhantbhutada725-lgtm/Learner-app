@@ -14,6 +14,8 @@ public struct SessionScreenModel: Sendable, Equatable {
         case preparing
         case learn(Learn)
         case question(Question)
+        /// S02c. A coding item, with its editor and test results.
+        case code(CodeSegmentModel)
         /// After answering, before advancing. A separate stage rather than a flag on
         /// `Question`, because what is on screen genuinely differs — the answer is revealed,
         /// the distractor rationale appears, and the controls change.

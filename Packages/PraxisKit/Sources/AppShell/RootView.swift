@@ -38,6 +38,8 @@ public struct RootView: View {
             onAnswer: { option, text in
                 Task { await environment.session.answer(option: option, text: text) }
             },
+            onRunCode: { source in Task { await environment.session.runCode(source) } },
+            onSubmitCode: { source in Task { await environment.session.submitCode(source) } },
             onAdvance: { Task { await environment.session.advance() } },
             onHint: { Task { await environment.session.takeHint() } },
             onAdapt: { _ in },
