@@ -174,9 +174,16 @@ verified against the real kernel, not just diffed.
    others were unlucky. A reference solution with an infinite loop times out on every case
    however generous the ceiling and is still rejected, which is right. Verified by running
    the Execution suite at load average **14.4** with an eval saturating the machine: 46/46.
-6. **The plan reserves 6 minutes for teaching that currently takes ten seconds.** `learn` and
-   `example` both render `concept.summary` until the tutor capability exists, so a
-   "25-minute" session budgets 11 items and will finish well short of the clock.
+6. **The teaching budget now tracks what the app renders — fixed.** `learn` and `example`
+   were fixed at 6 minutes, which is right for taught prose and wrong for the one-line
+   `concept.summary` they actually show until the tutor capability exists. A 25-minute
+   session planned 11 items, ~16 minutes of work, and finished in twelve. `teachingMinutes`
+   defaults to 2 and **must go back to 6 when the tutor lands**. Measured against the real
+   database: 25 minutes now plans 14 items and 24 minutes of segments.
+
+   The default lives on `SessionPlanner` rather than at the call site so `harness plan` and
+   the session cannot disagree — setting it in `SessionStore` first made the tool describe a
+   different session from the one the app would run.
 7. **Reads are not confined in the sandbox** ([`docs/14 § 7`](docs/14-security.md) records
    why and what bounds it). Requiring a Homebrew Python instead of the Xcode shim is the
    likely route if that matters.

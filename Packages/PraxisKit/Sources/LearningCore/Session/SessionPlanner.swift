@@ -64,15 +64,30 @@ public struct SessionPlanner: Sendable {
     public var minutesPerItem: Double
     /// Below this many concepts, interleaving is pointless (`FR-SES-07`).
     public var interleaveThreshold: Int
+    /// Minutes a `learn` plus `example` pair is expected to take.
+    ///
+    /// **Tracks what the app can currently render, not what it will one day render.** Six
+    /// minutes is right for the taught prose the tutor capability will produce; until it
+    /// exists both segments show `concept.summary` — one line, read in about ten seconds —
+    /// and budgeting six minutes for that made a 25-minute session plan 11 items and finish
+    /// in twelve.
+    ///
+    /// The default is the app's real value rather than the aspirational one, so that
+    /// `harness plan` and the session agree without either being told. Two call sites each
+    /// naming their own number is how a diagnostic tool starts describing a session nobody
+    /// runs. **Raise it to 6 when the tutor capability lands.**
+    public var teachingMinutes: Int
     private let analyzer = BottleneckAnalyzer()
     private let rater = EloRater()
 
     public init(mix: Mix = Mix(), targetSuccess: Double = 0.85,
-                minutesPerItem: Double = 1.5, interleaveThreshold: Int = 3) {
+                minutesPerItem: Double = 1.5, interleaveThreshold: Int = 3,
+                teachingMinutes: Int = 2) {
         self.mix = mix
         self.targetSuccess = targetSuccess
         self.minutesPerItem = minutesPerItem
         self.interleaveThreshold = interleaveThreshold
+        self.teachingMinutes = teachingMinutes
     }
 
     public func plan(_ input: Input) -> SessionPlan {
@@ -88,7 +103,7 @@ public struct SessionPlanner: Sendable {
         }
 
         // Item budget: the clock, minus the fixed cost of a learn segment and the recap.
-        let overhead = (selection.contains { $0.purpose == .fresh } ? 6 : 0) + 2
+        let overhead = (selection.contains { $0.purpose == .fresh } ? teachingMinutes : 0) + 2
         let itemMinutes = max(Double(input.availableMinutes - overhead), 0)
         let itemBudget = max(Int(itemMinutes / minutesPerItem), 1)
 
@@ -247,8 +262,13 @@ public struct SessionPlanner: Sendable {
         // A fresh concept gets taught before it is tested. Only the first — a session that
         // introduces three new things teaches none of them properly.
         if let fresh = selection.first(where: { $0.purpose == .fresh }) {
-            append(.learn, conceptID: fresh.conceptID, minutes: 4)
-            append(.example, conceptID: fresh.conceptID, minutes: 2)
+            // Two thirds to the explanation, a third to the worked example — and the
+            // estimates match the budget `overhead` reserved, so the segment minutes and the
+            // item count cannot describe two different sessions.
+            let learnMinutes = max(teachingMinutes * 2 / 3, 1)
+            append(.learn, conceptID: fresh.conceptID, minutes: learnMinutes)
+            append(.example, conceptID: fresh.conceptID,
+                   minutes: max(teachingMinutes - learnMinutes, 1))
         }
 
         // Practice carries the interleaved body; quiz closes with the last few, ungraded

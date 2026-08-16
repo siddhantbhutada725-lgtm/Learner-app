@@ -36,6 +36,41 @@ struct SessionPlannerTests {
                              theta: theta, now: now)
     }
 
+    // MARK: - The clock
+
+    /// A session must be as long as the user asked for.
+    ///
+    /// The teaching budget is what broke this: `learn` and `example` were fixed at six
+    /// minutes because that is what taught prose will cost, but until the tutor capability
+    /// exists both render a one-line summary read in about ten seconds. A 25-minute session
+    /// therefore planned 11 items — roughly 16 minutes of work — and finished in twelve.
+    @Test("The planned segments add up to the time that was asked for")
+    func segmentsFillTheClock() {
+        for minutes in [15, 25, 45] {
+            let plan = planner.plan(input(minutes: minutes))
+            let planned = plan.segments.reduce(0) { $0 + $1.estimatedMinutes }
+            #expect(abs(planned - minutes) <= 2,
+                    "a \(minutes)-minute session planned \(planned) minutes of segments")
+        }
+    }
+
+    /// The teaching budget and the item budget must describe the same session — the segment
+    /// minutes are what the user sees, and the item count is what they actually get.
+    @Test("A smaller teaching budget buys more items, and the arithmetic stays consistent")
+    func teachingBudgetTradesForItems() {
+        let taught = SessionPlanner(teachingMinutes: 6).plan(input())
+        let untaught = SessionPlanner(teachingMinutes: 2).plan(input())
+
+        #expect(untaught.itemCount > taught.itemCount,
+                "shrinking the teaching budget did not buy any items")
+
+        for plan in [taught, untaught] {
+            let planned = plan.segments.reduce(0) { $0 + $1.estimatedMinutes }
+            #expect(abs(planned - 25) <= 2,
+                    "segments summed to \(planned) for a 25-minute session")
+        }
+    }
+
     // MARK: - Shape
 
     @Test("A session always ends with a recap")
