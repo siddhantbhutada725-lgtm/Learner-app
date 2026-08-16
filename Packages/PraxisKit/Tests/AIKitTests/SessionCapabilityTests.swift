@@ -6,86 +6,6 @@ import Persistence
 import TestSupport
 @testable import AIKit
 
-private actor Scripted: ModelProvider {
-    nonisolated let kind: ProviderKind = .ollama
-    private var responses: [Result<String, ProviderError>]
-    private(set) var sawModels: [String] = []
-
-    init(_ responses: [Result<String, ProviderError>]) { self.responses = responses }
-    func availableModels() async throws -> [String] { ["local-model"] }
-    func health() async -> ProviderHealth { ProviderHealth(isReachable: true) }
-
-    func complete(_ request: CompletionRequest) async throws -> CompletionResponse {
-        sawModels.append(request.model)
-        let next = responses.isEmpty ? .success("{}") : responses.removeFirst()
-        switch next {
-        case .success(let text):
-            return CompletionResponse(text: text, usage: TokenUsage(input: 10, output: 10),
-                                      modelID: request.model)
-        case .failure(let error): throw error
-        }
-    }
-}
-
-private struct ScriptedFactory: ProviderFactory {
-    let local: Scripted
-    let cloud: Scripted
-    func provider(for model: ModelDescriptor) throws -> any ModelProvider {
-        model.tier == .freeCloud ? cloud : local
-    }
-}
-
-private struct Harness {
-    let fixture: Fixtures.TestDatabase
-    let dispatcher: ProviderDispatcher
-    let prompts: PromptRegistry
-    let local: Scripted
-    let cloud: Scripted
-    func cleanUp() { fixture.cleanUp() }
-
-    static func repositoryRoot() -> URL {
-        URL(filePath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent()
-    }
-
-    static func make(local localResponses: [Result<String, ProviderError>],
-                     cloud cloudResponses: [Result<String, ProviderError>] = [],
-                     withCloud: Bool = false) async throws -> Harness {
-        let fixture = try Fixtures.TestDatabase.make()
-        let clock = TestClock()
-        let catalogue = ModelCatalogue(database: fixture.database, clock: clock)
-        try await catalogue.addProvider(.init(
-            kind: .ollama, displayName: "Ollama",
-            models: [.init(modelID: "local-model", tier: .local, supportsJSONSchema: true)]))
-        if withCloud {
-            try await catalogue.addProvider(.init(
-                kind: .gemini, displayName: "Gemini", keychainRef: "gemini",
-                models: [.init(modelID: "cloud-model", tier: .freeCloud,
-                               contextTokens: 128_000, supportsJSONSchema: true,
-                               requestsPerMinute: 10, requestsPerDay: 250)]))
-        }
-
-        let quota = QuotaLedger(database: fixture.database, clock: clock)
-        let health = HealthCache(clock: clock)
-        let localStub = Scripted(localResponses)
-        let cloudStub = Scripted(cloudResponses)
-
-        return Harness(
-            fixture: fixture,
-            dispatcher: ProviderDispatcher(
-                router: ModelRouter(catalogue: catalogue, quota: quota, health: health),
-                quota: quota, health: health,
-                cache: ResponseCache(database: fixture.database, clock: clock),
-                factory: ScriptedFactory(local: localStub, cloud: cloudStub),
-                database: fixture.database, clock: clock),
-            prompts: PromptRegistry(bundledDirectory: repositoryRoot()
-                .appending(path: "prompts/capabilities")),
-            local: localStub, cloud: cloudStub)
-    }
-}
-
 @Suite("GenerateSessionItems")
 struct SessionItemGeneratorTests {
 
@@ -113,7 +33,7 @@ struct SessionItemGeneratorTests {
 
     @Test("A well-formed batch becomes storable drafts")
     func happyPath() async throws {
-        let h = try await Harness.make(local: [.success(Self.goodBatch)])
+        let h = try await SharedHarness.make(local: [.success(Self.goodBatch)])
         defer { h.cleanUp() }
 
         let result = try await SessionItemGenerator(dispatcher: h.dispatcher, prompts: h.prompts)
@@ -133,7 +53,7 @@ struct SessionItemGeneratorTests {
 
     @Test("Generated items start unverified and cannot move mastery")
     func startsUnverified() async throws {
-        let h = try await Harness.make(local: [.success(Self.goodBatch)])
+        let h = try await SharedHarness.make(local: [.success(Self.goodBatch)])
         defer { h.cleanUp() }
 
         let result = try await SessionItemGenerator(dispatcher: h.dispatcher, prompts: h.prompts)
@@ -148,7 +68,7 @@ struct SessionItemGeneratorTests {
     func rejectsBadAnswerKey() async throws {
         // The exact failure found in M3's probes: a bad key marks every response wrong and
         // drags the learner's estimate down with nothing to catch it.
-        let h = try await Harness.make(local: [.success("""
+        let h = try await SharedHarness.make(local: [.success("""
         {"items":[
           {"kind":"mcq","prompt":"Fine question","options":[{"body":"a"},{"body":"b"}],"correct":7},
           {"kind":"mcq","prompt":"Also fine","options":[{"body":"a"},{"body":"b"}],"correct":1}
@@ -168,7 +88,7 @@ struct SessionItemGeneratorTests {
 
     @Test("A repeated stem is dropped even though the model was told to avoid it")
     func enforcesAvoidList() async throws {
-        let h = try await Harness.make(local: [.success("""
+        let h = try await SharedHarness.make(local: [.success("""
         {"items":[
           {"kind":"mcq","prompt":"What is the worst case of binary search?",
            "options":[{"body":"a"},{"body":"b"}],"correct":0},
@@ -191,7 +111,7 @@ struct SessionItemGeneratorTests {
 
     @Test("The shipped prompt has no placeholder the generator forgets to fill")
     func promptPlaceholders() async throws {
-        let h = try await Harness.make(local: [.success(Self.goodBatch)])
+        let h = try await SharedHarness.make(local: [.success(Self.goodBatch)])
         defer { h.cleanUp() }
 
         // Sparsest possible inputs: no summary, no avoid list, no mistakes.
@@ -219,7 +139,7 @@ struct SessionItemGeneratorTests {
     func seedsAreUniqueWithinABatch() async throws {
         // One seed for the whole batch would collide on item two, and seven of the eight
         // would be silently dropped by the repository's idempotency check.
-        let h = try await Harness.make(local: [.success(Self.goodBatch)])
+        let h = try await SharedHarness.make(local: [.success(Self.goodBatch)])
         defer { h.cleanUp() }
 
         let result = try await SessionItemGenerator(dispatcher: h.dispatcher, prompts: h.prompts)
@@ -232,7 +152,7 @@ struct SessionItemGeneratorTests {
 
     @Test("The band always follows the difficulty the model gave")
     func bandFollowsRating() async throws {
-        let h = try await Harness.make(local: [.success("""
+        let h = try await SharedHarness.make(local: [.success("""
         {"items":[{"kind":"mcq","prompt":"Hard one","options":[{"body":"a"},{"body":"b"}],
                    "correct":0,"difficulty":1800}]}
         """)])
@@ -259,7 +179,7 @@ struct FreeTextGraderTests {
 
     @Test("A grade carries itemised criteria, not a bare verdict")
     func itemisedGrade() async throws {
-        let h = try await Harness.make(local: [.success(Self.goodGrade)])
+        let h = try await SharedHarness.make(local: [.success(Self.goodGrade)])
         defer { h.cleanUp() }
 
         let grade = try await FreeTextGrader(dispatcher: h.dispatcher, prompts: h.prompts)
@@ -280,7 +200,7 @@ struct FreeTextGraderTests {
 
     @Test("The string \"null\" is not a misconception")
     func nullMisconception() async throws {
-        let h = try await Harness.make(local: [.success("""
+        let h = try await SharedHarness.make(local: [.success("""
         {"score":1.0,"criteria":[],"feedback":"Correct.","misconception":"null"}
         """)])
         defer { h.cleanUp() }
@@ -293,7 +213,7 @@ struct FreeTextGraderTests {
 
     @Test("An empty answer scores zero without troubling a model")
     func emptyAnswer() async throws {
-        let h = try await Harness.make(local: [.failure(.unreachable("must not be called"))])
+        let h = try await SharedHarness.make(local: [.failure(.unreachable("must not be called"))])
         defer { h.cleanUp() }
 
         let grade = try await FreeTextGrader(dispatcher: h.dispatcher, prompts: h.prompts)
@@ -308,7 +228,7 @@ struct FreeTextGraderTests {
 
     @Test("Feedback is never empty, even when the model gives none")
     func feedbackAlwaysPresent() async throws {
-        let h = try await Harness.make(local: [.success("""
+        let h = try await SharedHarness.make(local: [.success("""
         {"score":0.4,"criteria":[],"feedback":"","misconception":null}
         """)])
         defer { h.cleanUp() }
@@ -322,7 +242,7 @@ struct FreeTextGraderTests {
 
     @Test("An out-of-range score is refused rather than trusted")
     func rejectsImpossibleScore() async throws {
-        let h = try await Harness.make(local: [
+        let h = try await SharedHarness.make(local: [
             .success("{\"score\":4.0,\"criteria\":[],\"feedback\":\"x\"}"),
             .success("{\"score\":4.0,\"criteria\":[],\"feedback\":\"x\"}"),
         ])
@@ -339,7 +259,7 @@ struct FreeTextGraderTests {
 
     @Test("A dispute re-grades at a higher tier, not the same one again")
     func disputeEscalates() async throws {
-        let h = try await Harness.make(local: [.success(Self.goodGrade)],
+        let h = try await SharedHarness.make(local: [.success(Self.goodGrade)],
                                        cloud: [.success("""
         {"score":1.0,"criteria":[{"name":"Reaches the correct conclusion","met":true}],
          "feedback":"On reflection this is right.","misconception":null}
@@ -361,7 +281,7 @@ struct FreeTextGraderTests {
     func escalationCannotInventATier() async throws {
         // No cloud provider configured: the escalation has nowhere to go, and saying so is
         // better than quietly re-grading with the model that was just disputed.
-        let h = try await Harness.make(local: [.success(Self.goodGrade)])
+        let h = try await SharedHarness.make(local: [.success(Self.goodGrade)])
         defer { h.cleanUp() }
 
         await #expect(throws: (any Error).self) {

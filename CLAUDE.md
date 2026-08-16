@@ -11,14 +11,41 @@ re-litigate them, and don't re-derive rationale that's already written down.
 [`docs/16-roadmap-and-milestones.md`](docs/16-roadmap-and-milestones.md). Schema for M5 is
 **v006** — the `v004` in `docs/16` is stale.
 
-M5 so far: `FSRS` (FSRS-6, ported from the reference implementation) validated against the
-published vectors — the canonical interval sequence, stability/difficulty to 1e-4, the
-learning and relearning ladders, the stability floor, and the interval cap.
+M5 shipped so far: `FSRS` (FSRS-6, ported from the reference implementation) · `ReviewQueue`
+(daily cap, backlog spread forward with a reserved share for on-schedule cards, leech
+routing, unclamped forecast) · schema `v006` (card, review) · `CardRepository` ·
+`CardGenerator` + `generate_cards` · `ReviewStore` · S07 Review · `dueConcepts` wired into
+`SessionPlanner` · a review card on Today.
 
-**The vector suite was mutation-tested rather than trusted.** Perturbing `w[8]` by 0.0008
-fails 4 of them; disabling the same-day stability branch fails 6. Swapping banker's rounding
-for Swift's default failed **none**, so a test was added that pins it. A first-run pass on an
-exact-value test is a reason to check the test, not to celebrate.
+**FSRS is validated against the published vectors**, not against itself — the canonical
+interval sequence, stability/difficulty to 1e-4, the learning and relearning ladders, the
+stability floor, the interval cap.
+
+**Two suites were mutation-tested rather than trusted, and both were wrong first time.**
+Perturbing `w[8]` by 0.0008 fails 4 vectors; disabling the same-day stability branch fails 6.
+But swapping banker's rounding for Swift's default failed **none** — so a test now pins it.
+Worse, `ReviewIntegrationTests` passed with `dueConcepts` *unwired from `SessionStore`*,
+because the helper rebuilt the plan itself instead of reading the store's. It was checking
+that `SessionPlanner` and `ReviewQueue` agree, which was never in doubt. `SessionStore.lastPlan`
+exists so the assertions read what the app actually planned; unwiring now fails the suite
+rather than one test.
+
+**Verified:** 584 tests. Crash harness green at 200 iterations against v006 (256,489 durable
+writes, zero corruption, zero lost writes).
+
+### ⚠️ M5's open blocker, found by the first real session
+
+**A real session recorded six attempts and moved mastery not at all.** `concept_mastery` had
+zero rows and θ sat at 1200 for every attempt. Nothing is broken: generated MCQs are
+`unverified`, `FR-ITM-05` correctly refuses to let those move mastery — and **nothing in the
+app can promote an MCQ past `unverified`**. `ItemVerifier` covers the `executed` tier, which
+is code items with tests. Cross-model and user-confirmed are unbuilt.
+
+So the verification ladder has a rung missing for the one item kind the generator produces,
+and until it exists FSRS would schedule review against a mastery signal that is permanently
+zero. **Settle this before cards go on top of it.** Two candidates, not yet chosen: a second
+local model checking the answer key, or promoting to `user_confirmed` implicitly when the
+learner does *not* dispute the feedback.
 
 ### ⚠️ What the first dogfooding attempt found, before anyone sat down
 
@@ -67,9 +94,8 @@ verified against the real kernel, not just diffed.
 
 **Still open before M4 can be called done:**
 
-1. **The acceptance criterion is a dogfooding run** — a real 25-minute DSA session with
-   accuracy in the 75–90% band. The pool is warm and the loop is wired; the run itself has
-   not happened yet.
+1. **The acceptance criterion is a dogfooding run** — a real DSA session with accuracy in
+   the 75–90% band. One has now happened; see item 4.
 2. **No screen has ever been looked at**, in M3 or M4. Screen capture isn't available in the
    agent session. Every screen model is tested; no pixel is.
 3. **Item variety is the open quality question, and it looks like the M3 lesson again.**
@@ -85,17 +111,20 @@ verified against the real kernel, not just diffed.
    from reaching the learner — it is doing real work, not defensive work.
 
    Both observations are **n=1**. `--repeat` before concluding anything, per `docs/17 § R3`.
-4. **`ItemVerifier (live)` fails under CPU load.** Its sandboxed subprocess times out and
+4. **The acceptance run happened, at 4/6 = 67%** — below the 75–90% band, but n=6 is too few
+   to read as a verdict, and three of the eight Arrays items test the same array-vs-linked-list
+   fact, so the number is less informative than it looks.
+5. **`ItemVerifier (live)` fails under CPU load.** Its sandboxed subprocess times out and
    returns empty output while a local model is generating, which reads as a wrong answer.
    Passes clean on its own. Preflight and generation should not be run concurrently until
    the timeouts account for load.
-5. **The plan reserves 6 minutes for teaching that currently takes ten seconds.** `learn` and
+6. **The plan reserves 6 minutes for teaching that currently takes ten seconds.** `learn` and
    `example` both render `concept.summary` until the tutor capability exists, so a
    "25-minute" session budgets 11 items and will finish well short of the clock.
-3. **Reads are not confined in the sandbox** ([`docs/14 § 7`](docs/14-security.md) records
+7. **Reads are not confined in the sandbox** ([`docs/14 § 7`](docs/14-security.md) records
    why and what bounds it). Requiring a Homebrew Python instead of the Xcode shim is the
    likely route if that matters.
-4. **The code editor is a plain `TextEditor`**, not the TextKit 2 bridge `docs/16` asks for.
+8. **The code editor is a plain `TextEditor`**, not the TextKit 2 bridge `docs/16` asks for.
    Invisible at exercise size, visible on a long file.
 
 ### What M4 taught, and it is the same lesson twice

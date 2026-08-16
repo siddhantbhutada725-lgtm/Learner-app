@@ -22,6 +22,7 @@ public final class SessionStore {
     private let sessions: SessionRepository
     private let items: ItemRepository
     private let knowledge: KnowledgeRepository
+    private let cards: CardRepository
     private let ai: AIStore
     private let clock: any Clock
     private let logger = Logger(subsystem: "com.sidhant.praxis", category: "session")
@@ -29,10 +30,21 @@ public final class SessionStore {
     private let planner = SessionPlanner()
     private let rater = EloRater()
     private let policy = SessionPolicy()
+    private let reviews = ReviewQueue()
 
     public private(set) var screen: SessionScreenModel?
     public private(set) var today: TodayScreenModel?
     public private(set) var lastError: String?
+
+    /// The plan the store most recently built, for Today or for a running session.
+    ///
+    /// Exposed because the screen model deliberately does not carry it — the view renders
+    /// segments and counts, not purposes — and "what did the planner actually decide" is
+    /// otherwise unobservable from outside. That made the review integration tests recompute
+    /// the plan themselves to check it, which meant they passed with `dueConcepts` unwired:
+    /// they were testing `SessionPlanner`, not the wiring, which is precisely the failure
+    /// this codebase has now shipped three times.
+    public private(set) var lastPlan: SessionPlan?
 
     /// Live state. Deliberately not in the screen model: the view renders, it does not
     /// remember.
@@ -76,18 +88,54 @@ public final class SessionStore {
     }
     private var live: Live?
 
+    /// Called when a session completes, with the concepts it covered and the skill's name.
+    ///
+    /// A callback rather than a direct dependency because card generation belongs to the
+    /// review side, and `SessionStore` reaching into it would tie the two loops together for
+    /// one edge. The composition root wires it — and `AppShellTests` asserts it fires, because
+    /// a generator with no caller is the exact bug this milestone already shipped twice.
+    public var onSessionCompleted: (@MainActor ([Int64], String) async -> Void)?
+
     /// The background pool warm-up for whatever Today is currently offering. Cancelled and
     /// replaced when Today reloads, so switching skills doesn't leave batches generating for
     /// a plan nobody is going to run.
     private var topUpTask: Task<Void, Never>?
 
     public init(sessions: SessionRepository, items: ItemRepository,
-                knowledge: KnowledgeRepository, ai: AIStore, clock: any Clock) {
+                knowledge: KnowledgeRepository, cards: CardRepository, ai: AIStore,
+                clock: any Clock) {
         self.sessions = sessions
         self.items = items
         self.knowledge = knowledge
+        self.cards = cards
         self.ai = ai
         self.clock = clock
+    }
+
+    /// Concepts with review due, for `SessionPlanner.Input.dueConcepts`.
+    ///
+    /// **This is the M5 integration point, and it was always here** — `dueConcepts` has been
+    /// a parameter since M4 and has been empty every single time. Filling it is what turns
+    /// the app from a session runner into something that schedules retention.
+    ///
+    /// Deliberately routed through `ReviewQueue` rather than reading `due_at` directly: the
+    /// daily cap and the leech routing are the difference between "what FSRS says is due" and
+    /// "what a person should actually be asked today", and a session that ignored them would
+    /// re-introduce the backlog problem one layer up.
+    private func dueConcepts(skillID: Int64) async -> [Int64] {
+        await reviewDay(skillID: skillID).concepts
+    }
+
+    /// Today's review queue, reduced to what the planner and Today each need from it.
+    private func reviewDay(skillID: Int64?) async -> (concepts: [Int64], due: Int,
+                                                      deferred: Int) {
+        guard let entries = try? await cards.scheduleEntries(skillID: skillID) else {
+            return ([], 0, 0)
+        }
+        let day = reviews.today(entries, now: clock.now)
+        var seen: Set<Int64> = []
+        return (day.cards.compactMap(\.conceptID).filter { seen.insert($0).inserted },
+                day.cards.count, day.deferred.count)
     }
 
     // MARK: - S01
@@ -129,13 +177,17 @@ public final class SessionStore {
             let recent = try await sessions.recentConcepts(
                 skillID: skill.id, since: clock.now.addingTimeInterval(-2 * 86_400))
 
+            let review = await reviewDay(skillID: skill.id)
             let plan = planner.plan(.init(
                 skillID: skill.id, availableMinutes: 25, graph: graph, masteries: masteries,
+                dueConcepts: review.concepts,
                 recentConcepts: recent, theta: Self.overallTheta(masteries), now: clock.now))
 
+            lastPlan = plan
             today = TodayScreenModel.ready(plan: plan, skillName: skill.name,
                                            dateLabel: dateLabel, week: week,
-                                           suggestions: [], banner: nil)
+                                           suggestions: Self.reviewSuggestions(review),
+                                           banner: nil)
 
             // Start writing the questions now, while the user is still reading Today. On a
             // local model a batch is minutes, and those are minutes they would otherwise
@@ -148,6 +200,23 @@ public final class SessionStore {
                                      week: week)
             lastError = String(describing: error)
         }
+    }
+
+    /// The review card on Today, or nothing at all when nothing is due.
+    ///
+    /// Deliberately silent on an empty queue rather than showing "0 due": a dashboard that
+    /// reports zeroes trains people to stop reading it, and this row is the one place the
+    /// app gets to say something true and actionable.
+    static func reviewSuggestions(_ review: (concepts: [Int64], due: Int, deferred: Int))
+        -> [TodayScreenModel.Suggestion] {
+        guard review.due > 0 else { return [] }
+        let detail = review.deferred > 0
+            // The backlog is stated with the reassurance attached, exactly as on S07.
+            ? "\(review.due + review.deferred) due — \(review.due) today, the rest spread "
+              + "forward. Nothing is lost."
+            : "\(review.due) card\(review.due == 1 ? "" : "s") ready."
+        return [.init(title: "Review", detail: detail, actionLabel: "Start review",
+                      kind: .review)]
     }
 
     private func weekSummary() async -> TodayScreenModel.Week {
@@ -172,7 +241,9 @@ public final class SessionStore {
 
             let plan = planner.plan(.init(
                 skillID: skillID, availableMinutes: minutes, graph: graph,
-                masteries: masteries, recentConcepts: recent, theta: theta, now: clock.now))
+                masteries: masteries, dueConcepts: await dueConcepts(skillID: skillID),
+                recentConcepts: recent, theta: theta, now: clock.now))
+            lastPlan = plan
 
             guard !plan.isEmpty else {
                 screen = SessionScreenModel(
@@ -230,8 +301,10 @@ public final class SessionStore {
                 skillID: skillID, since: clock.now.addingTimeInterval(-2 * 86_400))
             let plan = planner.plan(.init(
                 skillID: skillID, availableMinutes: running.session.plannedMinutes,
-                graph: graph, masteries: masteries, recentConcepts: recent, theta: theta,
-                now: clock.now))
+                graph: graph, masteries: masteries,
+                dueConcepts: await dueConcepts(skillID: skillID),
+                recentConcepts: recent, theta: theta, now: clock.now))
+            lastPlan = plan
 
             let attempts = try await sessions.attempts(sessionID: sessionID)
             live = Live(sessionID: sessionID, skillID: skillID, skillName: skillName,
@@ -778,6 +851,17 @@ public final class SessionStore {
 
         try? await sessions.close(sessionID: state.sessionID, state: .completed,
                                   recap: recap.bandLabel)
+
+        // Cards are written from what was just studied, while it is freshest — and land
+        // unapproved, so nothing enters the schedule without the user seeing it first.
+        // Only concepts that were actually reached: a plan lists what was intended, and
+        // making cards for a concept the session skipped would schedule review of material
+        // the learner has never met.
+        let touched = Array(Set(state.plan.segments.flatMap(\.items)
+            .prefix(state.itemsDone).map(\.conceptID)))
+        if !touched.isEmpty, let onSessionCompleted {
+            await onSessionCompleted(touched, state.skillName)
+        }
     }
 
     /// Leaving mid-session pauses rather than discards.

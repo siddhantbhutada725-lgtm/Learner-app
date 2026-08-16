@@ -92,6 +92,10 @@ public enum FSRS {
     /// reconstruct anything, which is the one job it has.
     public struct Review: Sendable, Equatable {
         public var memory: Memory
+        /// What the learner answered. Part of the result rather than something the caller
+        /// remembers, because it is a column of the immutable log and reconstructing the
+        /// history without it is impossible — every other field is a consequence of it.
+        public var rating: Rating
         public var stateBefore: State
         public var stabilityBefore: Double
         public var difficultyBefore: Double
@@ -207,6 +211,7 @@ public enum FSRS {
 
             return Review(
                 memory: memory,
+                rating: rating,
                 stateBefore: stateBefore,
                 stabilityBefore: stabilityBefore,
                 difficultyBefore: difficultyBefore,

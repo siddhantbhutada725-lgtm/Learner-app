@@ -53,6 +53,7 @@ let package = Package(
         .target(name: "FeaturePlan", dependencies: ["LearningCore", "DesignSystem"]),
         .target(name: "FeatureChat", dependencies: ["LearningCore", "DesignSystem"]),
         .target(name: "FeatureSession", dependencies: ["LearningCore", "DesignSystem"]),
+        .target(name: "FeatureReview",  dependencies: ["LearningCore", "DesignSystem"]),
 
         // ── Composition root ─────────────────────────────────────────────────────────
         .target(
@@ -61,7 +62,7 @@ let package = Package(
                 "LearningCore", "Persistence", "AIKit", "Retrieval",
                 "Ingestion", "Analytics", "DesignSystem", "FeatureToday", "FeatureSkills",
                 "FeatureSettings", "FeatureDiagnostic", "FeaturePlan", "FeatureChat",
-                "FeatureSession", "Execution",
+                "FeatureSession", "FeatureReview", "Execution",
             ]
         ),
 
@@ -84,7 +85,7 @@ let package = Package(
         .testTarget(name: "FeatureScreensTests",
                     dependencies: ["FeatureDiagnostic", "FeaturePlan", "FeatureChat",
                                    "FeatureSkills", "FeatureSession", "FeatureToday",
-                                   "TestSupport"]),
+                                   "FeatureReview", "TestSupport"]),
         .testTarget(name: "PersistenceTests",  dependencies: ["Persistence", "TestSupport"]),
         .testTarget(name: "AIKitTests",        dependencies: ["AIKit", "TestSupport"]),
         .testTarget(name: "ExecutionTests",    dependencies: ["Execution"]),

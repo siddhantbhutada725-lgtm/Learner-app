@@ -32,7 +32,9 @@ public final class AppEnvironment {
     public let chat: ChatStore
     public let sessionRepository: SessionRepository
     public let itemRepository: ItemRepository
+    public let cardRepository: CardRepository
     public let session: SessionStore
+    public let review: ReviewStore
 
     /// Populated by `runLaunchChecks()`. Drives the recovery screen (S20).
     public private(set) var launchReport: LaunchReport?
@@ -72,10 +74,22 @@ public final class AppEnvironment {
         let sessionRepository = SessionRepository(database: database, undo: undo,
                                                   events: events, clock: clock)
         let itemRepository = ItemRepository(database: database, undo: undo, clock: clock)
+        let cardRepository = CardRepository(database: database, undo: undo, events: events,
+                                            clock: clock)
         self.sessionRepository = sessionRepository
         self.itemRepository = itemRepository
+        self.cardRepository = cardRepository
         self.session = SessionStore(sessions: sessionRepository, items: itemRepository,
-                                    knowledge: repository, ai: ai, clock: clock)
+                                    knowledge: repository, cards: cardRepository,
+                                    ai: ai, clock: clock)
+        let review = ReviewStore(cards: cardRepository, knowledge: repository, ai: ai,
+                                 clock: clock)
+        self.review = review
+        // The one production caller of card generation. Without this the whole `FR-SRS-06`
+        // path is code nothing runs, which is how M4 shipped a generator twice.
+        self.session.onSessionCompleted = { [weak review] concepts, skillName in
+            await review?.generateCards(forConcepts: concepts, skillName: skillName)
+        }
     }
 
     /// Real implementations, wired against Application Support.

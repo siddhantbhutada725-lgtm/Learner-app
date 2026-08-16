@@ -222,6 +222,41 @@ struct FSRSReferenceVectorTests {
         #expect(scheduler.nextInterval(stability: 5.5) == 6)
     }
 
+    /// Lapses count only from the `review` state.
+    ///
+    /// Not a published vector — a rule of the reference implementation that this suite did
+    /// not pin, and which then cost two rewrites of the leech tests one layer up. Failing a
+    /// card that has never graduated is not a lapse: there is nothing to lapse *from*, and a
+    /// learner still working through the learning steps has not forgotten anything yet.
+    /// Counting those would make `FR-SRS-05` retire cards that were never learned.
+    @Test("Only failures from the review state count as lapses")
+    func lapsesCountFromReviewOnly() {
+        var memory = FSRS.Memory()
+        var at = epoch
+
+        // Twenty failures from a standing start: still learning, still zero lapses.
+        for _ in 0..<20 {
+            memory = scheduler.review(memory, rating: .again, at: at).memory
+            at = memory.due ?? at
+        }
+        #expect(memory.state == .learning)
+        #expect(memory.lapses == 0, "a card that never graduated recorded \(memory.lapses) lapses")
+
+        // Graduate it, then fail it — that one counts.
+        memory = scheduler.review(memory, rating: .easy, at: at).memory
+        at = memory.due ?? at
+        #expect(memory.state == .review)
+
+        memory = scheduler.review(memory, rating: .again, at: at).memory
+        #expect(memory.state == .relearning)
+        #expect(memory.lapses == 1)
+
+        // And a failure from `relearning` is not a second lapse for the same forgetting.
+        at = memory.due ?? at
+        memory = scheduler.review(memory, rating: .again, at: at).memory
+        #expect(memory.lapses == 1, "one forgetting was counted twice")
+    }
+
     /// `test_maximum_interval`: the cap is obeyed however large stability grows.
     @Test("Intervals are capped at the configured maximum")
     func maximumInterval() {

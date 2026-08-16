@@ -8,6 +8,7 @@ import FeatureDiagnostic
 import FeaturePlan
 import FeatureChat
 import FeatureSession
+import FeatureReview
 
 /// The window. A standard three-column split view; session mode will take the window over
 /// entirely in M4 (`docs/05-screens-and-wireframes.md §1`).
@@ -111,6 +112,16 @@ public struct RootView: View {
                 onSuggestion: { _ in })
             .task { await environment.session.loadToday(
                 skills: environment.knowledge.skills) }
+
+        case .review:
+            ReviewView(
+                model: environment.review.screen
+                    ?? ReviewScreenModel(stage: .loading,
+                                         progress: .init(done: 0, total: 0, elapsed: 0)),
+                onReveal: { environment.review.reveal() },
+                onRate: { rating in Task { await environment.review.rate(rating) } },
+                onExit: { environment.router.show(.today) })
+            .task { await environment.review.start() }
 
         case .skill(let id):
             if let model = environment.knowledge.overview(for: id) {
