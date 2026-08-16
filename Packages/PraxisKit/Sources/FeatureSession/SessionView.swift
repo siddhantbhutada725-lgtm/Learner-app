@@ -16,6 +16,8 @@ public struct SessionView: View {
     /// `docs/08 § 7`: the learner's verdict on whether the *item* is sound, as opposed to
     /// `onDispute`, which contests the grade of one answer.
     private let onVerify: (Bool) -> Void
+    /// Card id, and whether to keep it. `FR-SRS-06`.
+    private let onApproveCard: (Int64, Bool) -> Void
     private let onExit: () -> Void
 
     @State private var selectedOption: Int?
@@ -30,6 +32,7 @@ public struct SessionView: View {
                 onAdapt: @escaping (SessionScreenModel.Learn.Adaptation) -> Void,
                 onDispute: @escaping () -> Void,
                 onVerify: @escaping (Bool) -> Void = { _ in },
+                onApproveCard: @escaping (Int64, Bool) -> Void = { _, _ in },
                 onExit: @escaping () -> Void) {
         self.model = model
         self.onAnswer = onAnswer
@@ -40,6 +43,7 @@ public struct SessionView: View {
         self.onAdapt = onAdapt
         self.onDispute = onDispute
         self.onVerify = onVerify
+        self.onApproveCard = onApproveCard
         self.onExit = onExit
     }
 
@@ -370,6 +374,51 @@ public struct SessionView: View {
                         }
                     }
                 }
+            }
+
+            // `FR-SRS-06`. The approval queue is here rather than on its own screen: this
+            // is the one moment the material is fresh enough to judge a card in a second,
+            // and a card never approved never enters the schedule.
+            if recap.isGeneratingCards || !recap.cards.isEmpty {
+                VStack(alignment: .leading, spacing: Token.Space.sm) {
+                    HStack(spacing: Token.Space.sm) {
+                        Text("Cards from this session").font(Token.Type_.sectionHeader)
+                        if recap.isGeneratingCards {
+                            ProgressView().controlSize(.small)
+                            Text("writing them now…")
+                                .font(.caption)
+                                .foregroundStyle(Token.Color_.secondaryLabel)
+                        }
+                    }
+                    if !recap.cards.isEmpty {
+                        Text("Keep the ones worth remembering. Nothing is scheduled until "
+                             + "you say so.")
+                            .font(.caption)
+                            .foregroundStyle(Token.Color_.secondaryLabel)
+                    }
+                    ForEach(recap.cards) { card in
+                        HStack(alignment: .top, spacing: Token.Space.md) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(card.front).fixedSize(horizontal: false, vertical: true)
+                                Text(card.back)
+                                    .font(.caption)
+                                    .foregroundStyle(Token.Color_.secondaryLabel)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer()
+                            Button("Keep") { onApproveCard(card.id, true) }
+                                .controlSize(.small)
+                            Button("Discard") { onApproveCard(card.id, false) }
+                                .controlSize(.small)
+                        }
+                        .padding(.vertical, Token.Space.xs)
+                        Divider()
+                    }
+                }
+                .padding(Token.Space.md)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Token.Color_.controlBackground,
+                            in: .rect(cornerRadius: Token.Radius.card))
             }
 
             // Exactly one. A recap listing eight failures is a recap nobody reads.

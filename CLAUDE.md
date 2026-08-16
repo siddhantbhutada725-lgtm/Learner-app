@@ -15,7 +15,8 @@ M5 shipped so far: `FSRS` (FSRS-6, ported from the reference implementation) · 
 (daily cap, backlog spread forward with a reserved share for on-schedule cards, leech
 routing, unclamped forecast) · schema `v006` (card, review) · `CardRepository` ·
 `CardGenerator` + `generate_cards` · `ReviewStore` · S07 Review · `dueConcepts` wired into
-`SessionPlanner` · a review card on Today · the `user_confirmed`/`rejected` path in S02.
+`SessionPlanner` · a review card on Today · the `user_confirmed`/`rejected` path in S02 ·
+the card approval queue in the recap.
 
 **FSRS is validated against the published vectors**, not against itself — the canonical
 interval sequence, stability/difficulty to 1e-4, the learning and relearning ladders, the
@@ -30,7 +31,7 @@ that `SessionPlanner` and `ReviewQueue` agree, which was never in doubt. `Sessio
 exists so the assertions read what the app actually planned; unwiring now fails the suite
 rather than one test.
 
-**Verified:** 592 tests. Crash harness green at 200 iterations against v006 (256,489 durable
+**Verified:** 594 tests. Crash harness green at 200 iterations against v006 (256,489 durable
 writes, zero corruption, zero lost writes).
 
 ### The mastery blocker, found by the first real session — and closed
@@ -55,6 +56,13 @@ the user got round to voting.
 **Still unbuilt:** the AI half of the ladder. `verify_item` has no prompt and no capability,
 so `cross_model` is unreachable until a free-tier cloud key exists. Nothing regresses without
 it — items simply stay unverified unless confirmed by hand.
+
+**Card approval lives in the recap** (`UF-04`), not on a screen of its own: that is the one
+moment the material is fresh enough to judge a card in a second, and a separate inbox is a
+separate thing to remember to visit. Generation is fire-and-forget so the recap is not
+blocked on two minutes of local inference — it renders immediately, says cards are being
+written, and fills them in when they arrive. `SessionStore.awaitCardGeneration()` exists for
+tests only, precisely because the app never waits.
 
 ### ⚠️ What the first dogfooding attempt found, before anyone sat down
 

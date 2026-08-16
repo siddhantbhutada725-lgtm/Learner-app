@@ -234,9 +234,84 @@ struct ReviewLoopTests {
             h.clock.advance(by: 20)
         }
 
+        // Generation is fire-and-forget so the recap is not blocked on a local model; the
+        // test has to wait for what the app deliberately does not.
+        await h.environment.session.awaitCardGeneration()
+
         #expect(captured.contains(h.conceptID),
                 "the session finished without asking for cards — generation has no caller")
         #expect(capturedSkill == "DSA")
+    }
+
+    /// `FR-SES-08` / `FR-SRS-06`. The queue is in the recap, and it has to actually work
+    /// there — a card that is never approved never enters the schedule, so a generator with
+    /// no reachable approval step is a generator that might as well not run.
+    @Test("The recap offers the session's new cards, and keeping one schedules it")
+    func recapApprovalQueue() async throws {
+        let h = try await harness(cards: 0); defer { h.cleanUp() }
+
+        // Stand in for the model: the callback is what the composition root wires to
+        // generation, so replacing it tests the recap rather than `qwen3:8b`'s mood.
+        h.environment.session.onSessionCompleted = { concepts, _ in
+            _ = try? await h.environment.cardRepository.insert(concepts.map {
+                .init(conceptID: $0, front: "card for \($0)", back: "back")
+            })
+        }
+
+        var drafts: [ItemRepository.Draft] = []
+        for index in 0..<6 {
+            drafts.append(ItemRepository.Draft(
+                item: Item(id: 0, uuid: UUID(), skillID: h.skillID, kind: .mcq,
+                           difficulty: .medium, eloRating: 1100,
+                           prompt: "Q\(index)", verification: .crossModel),
+                options: [ItemOption(sortOrder: 0, body: "right", isCorrect: true),
+                          ItemOption(sortOrder: 1, body: "wrong")],
+                conceptIDs: [h.conceptID]))
+        }
+        try await h.environment.itemRepository.insert(drafts)
+
+        await h.environment.session.start(skillID: h.skillID, minutes: 25, skillName: "DSA")
+        for _ in 0..<40 {
+            guard let stage = h.environment.session.screen?.stage else { break }
+            if case .recap = stage { break }
+            if case .unavailable = stage { break }
+            if case .question(let question) = stage {
+                await h.environment.session.answer(
+                    option: question.options.first { $0.body == "right" }?.id, text: nil)
+            } else {
+                await h.environment.session.advance()
+            }
+            h.clock.advance(by: 20)
+        }
+        await h.environment.session.awaitCardGeneration()
+
+        guard case .recap(let recap)? = h.environment.session.screen?.stage else {
+            Issue.record("session did not reach the recap"); return
+        }
+        #expect(!recap.isGeneratingCards)
+        let card = try #require(recap.cards.first, "the recap offered no cards to approve")
+
+        // Nothing is scheduled until the user says so.
+        #expect(try await h.environment.cardRepository.scheduleEntries().isEmpty)
+
+        await h.environment.session.approveCard(card.id, keep: true)
+        #expect(try await h.environment.cardRepository.scheduleEntries().count == 1,
+                "keeping a card did not put it into the schedule")
+
+        // And it leaves the recap's queue, so it cannot be approved twice.
+        guard case .recap(let after)? = h.environment.session.screen?.stage else { return }
+        #expect(!after.cards.contains { $0.id == card.id })
+    }
+
+    @Test("Discarding a card from the recap removes it entirely")
+    func recapDiscard() async throws {
+        let h = try await harness(cards: 0); defer { h.cleanUp() }
+        let ids = try await h.environment.cardRepository.insert(
+            [.init(conceptID: h.conceptID, front: "unwanted", back: "b")])
+
+        await h.environment.review.reject(cardID: ids[0])
+        #expect(await h.environment.review.pendingCards().isEmpty)
+        #expect(try await h.environment.cardRepository.scheduleEntries().isEmpty)
     }
 
     @Test("Approving a card lets it into the schedule; rejecting removes it")

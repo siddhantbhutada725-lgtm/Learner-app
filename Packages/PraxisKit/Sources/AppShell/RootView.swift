@@ -48,6 +48,12 @@ public struct RootView: View {
             onVerify: { isSound in
                 Task { await environment.session.confirmItem(isSound: isSound) }
             },
+            onApproveCard: { cardID, keep in
+                Task {
+                    await environment.session.approveCard(cardID, keep: keep)
+                    await environment.review.refreshCounts()
+                }
+            },
             onExit: { Task { await leaveSession() } })
     }
 

@@ -192,10 +192,33 @@ public struct SessionScreenModel: Sendable, Equatable {
         /// nobody reads; the rest are in Mistakes when they are wanted.
         public let mistakeWorthRemembering: String?
         public let nextAction: String
+        /// Cards written from what was just studied, awaiting approval (`FR-SES-08`,
+        /// `FR-SRS-06`, `UF-04`).
+        ///
+        /// The approval queue lives in the recap rather than on a screen of its own because
+        /// this is the one moment the material is fresh enough to judge a card in a second.
+        /// A separate inbox is a separate thing to remember to visit, and cards that are
+        /// never approved never enter the schedule — the generator might as well not run.
+        public let cards: [PendingCard]
+        /// True while the model is still writing them. Distinct from "none were written",
+        /// which is what an empty list means once this is false.
+        public let isGeneratingCards: Bool
+
+        public struct PendingCard: Sendable, Equatable, Identifiable {
+            public let id: Int64
+            public let front: String
+            public let back: String
+
+            public init(id: Int64, front: String, back: String) {
+                self.id = id; self.front = front; self.back = back
+            }
+        }
 
         public init(focusedMinutes: Int, itemsAttempted: Int, itemsCorrect: Int,
                     thetaBefore: Double, thetaAfter: Double, moved: [ConceptDelta],
-                    mistakeWorthRemembering: String?, nextAction: String) {
+                    mistakeWorthRemembering: String?, nextAction: String,
+                    cards: [PendingCard] = [], isGeneratingCards: Bool = false) {
+            self.cards = cards; self.isGeneratingCards = isGeneratingCards
             self.focusedMinutes = focusedMinutes; self.itemsAttempted = itemsAttempted
             self.itemsCorrect = itemsCorrect; self.thetaBefore = thetaBefore
             self.thetaAfter = thetaAfter; self.moved = moved

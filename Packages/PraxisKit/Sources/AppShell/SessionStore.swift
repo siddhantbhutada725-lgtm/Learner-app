@@ -101,6 +101,14 @@ public final class SessionStore {
     /// a plan nobody is going to run.
     private var topUpTask: Task<Void, Never>?
 
+    /// Card generation for the session that just ended. Cancelled on exit so a batch does
+    /// not keep running for a recap nobody is looking at.
+    private var cardTask: Task<Void, Never>?
+
+    /// What the recap was built from, so approving a card can rebuild it without recomputing
+    /// the whole session summary.
+    private var recapContext: (recap: SessionScreenModel.Recap, state: Live)?
+
     public init(sessions: SessionRepository, items: ItemRepository,
                 knowledge: KnowledgeRepository, cards: CardRepository, ai: AIStore,
                 clock: any Clock) {
@@ -903,14 +911,75 @@ public final class SessionStore {
         // the learner has never met.
         let touched = Array(Set(state.plan.segments.flatMap(\.items)
             .prefix(state.itemsDone).map(\.conceptID)))
-        if !touched.isEmpty, let onSessionCompleted {
+        guard !touched.isEmpty, let onSessionCompleted else { return }
+
+        // **Not awaited before showing the recap.** Generation is a couple of minutes on a
+        // local model, and blocking the recap on it would leave the user staring at a
+        // spinner after they had finished working. The recap renders now, says cards are
+        // being written, and fills them in when they arrive.
+        showRecap(recap, state: state, cards: [], isGenerating: true)
+        cardTask?.cancel()
+        cardTask = Task { [weak self] in
             await onSessionCompleted(touched, state.skillName)
+            guard let self, !Task.isCancelled else { return }
+            await self.loadPendingCards(recap: recap, state: state)
         }
+    }
+
+    /// Puts whatever is awaiting approval into the recap that is already on screen.
+    private func loadPendingCards(recap: SessionScreenModel.Recap, state: Live) async {
+        let pending = (try? await cards.pendingApproval(limit: 12)) ?? []
+        // Only cards for concepts this session actually covered — the queue may hold older
+        // ones from a previous session, and dropping those into this recap would ask the
+        // user to judge material they have not just seen.
+        let touched = Set(state.plan.segments.flatMap(\.items).map(\.conceptID))
+        showRecap(recap, state: state,
+                  cards: pending.filter { $0.conceptID.map(touched.contains) ?? false }
+                      .map { .init(id: $0.id, front: $0.front, back: $0.back) },
+                  isGenerating: false)
+    }
+
+    private func showRecap(_ recap: SessionScreenModel.Recap, state: Live,
+                           cards list: [SessionScreenModel.Recap.PendingCard],
+                           isGenerating: Bool) {
+        screen = SessionScreenModel(
+            skillName: state.skillName, progress: progress(state),
+            stage: .recap(.init(
+                focusedMinutes: recap.focusedMinutes, itemsAttempted: recap.itemsAttempted,
+                itemsCorrect: recap.itemsCorrect, thetaBefore: recap.thetaBefore,
+                thetaAfter: recap.thetaAfter, moved: recap.moved,
+                mistakeWorthRemembering: recap.mistakeWorthRemembering,
+                nextAction: recap.nextAction, cards: list,
+                isGeneratingCards: isGenerating)),
+            wasResumed: state.wasResumed)
+        recapContext = (recap, state)
+    }
+
+    /// Awaits the background card generation kicked off by the last finished session.
+    ///
+    /// Internal, for tests only. The app deliberately never waits on this — a recap that
+    /// blocks for two minutes of local inference after the user has finished working is the
+    /// exact thing making it fire-and-forget was for.
+    func awaitCardGeneration() async {
+        await cardTask?.value
+    }
+
+    /// `FR-SRS-06`. Approving from the recap is what lets a card into the schedule.
+    public func approveCard(_ cardID: Int64, keep: Bool) async {
+        if keep {
+            try? await cards.approve(cardIDs: [cardID])
+        } else {
+            try? await cards.delete(cardID: cardID)
+        }
+        guard let (recap, state) = recapContext else { return }
+        await loadPendingCards(recap: recap, state: state)
     }
 
     /// Leaving mid-session pauses rather than discards.
     public func exit() async {
         topUpTask?.cancel()
+        cardTask?.cancel()
+        recapContext = nil
         guard var state = live else { screen = nil; return }
         if screen?.isFinished != true {
             creditFocus(&state, at: clock.now)
