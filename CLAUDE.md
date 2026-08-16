@@ -40,7 +40,7 @@ that `SessionPlanner` and `ReviewQueue` agree, which was never in doubt. `Sessio
 exists so the assertions read what the app actually planned; unwiring now fails the suite
 rather than one test.
 
-**Verified:** 621 tests. Crash harness green at 200 iterations against v006 (256,489 durable
+**Verified:** 624 tests. Crash harness green at 200 iterations against v006 (256,489 durable
 writes, zero corruption, zero lost writes).
 
 ### The mastery blocker, found by the first real session — and closed
@@ -145,19 +145,36 @@ verified against the real kernel, not just diffed.
    the 75–90% band. One has now happened; see item 4.
 2. **No screen has ever been looked at**, in M3 or M4. Screen capture isn't available in the
    agent session. Every screen model is tested; no pixel is.
-3. **Item variety is the open quality question, and it looks like the M3 lesson again.**
-   The first real batch produced seven accurate, well-formed MCQs on Arrays — and seven stems
-   beginning "Which of the following is a correct…", which is precisely what the prompt's
-   VARIETY section forbids. Structure is sound (4 options, exactly one key, real distractor
-   rationales); phrasing is not.
+3. **Item variety — measured, and it corrected both earlier claims.**
+   `Tools/run-evals --capability generate_session_items` scores openings, content overlap,
+   and top-up yield, and separates *why* a batch failed. n=5 batches on `qwen3:8b`:
 
-   Worse, **a top-up batch for the same concept came back 6-of-7 duplicates** and was thrown
-   out by the stem-key check, despite the previous stems being passed in as `avoid`. So
-   `avoid` does not work at 8B, and pool depth per concept is bounded by the model's variety
-   rather than by how many batches you run. The dedup layer (`FR-ITM-09`) is what keeps this
-   from reaching the learner — it is doing real work, not defensive work.
+   | | measured |
+   |---|---|
+   | structurally sound | **100%** — 4 options, one key, rationales throughout |
+   | batches that parsed | **60%** (2 of 5 unparseable, **0 transport failures**) |
+   | distinct stem openings | **29–33%** |
+   | peak content overlap in a batch | **0.62–0.67** |
+   | top-up yield on a fresh concept | **100% new** (n=1) |
 
-   Both observations are **n=1**. `--repeat` before concluding anything, per `docs/17 § R3`.
+   **Variety is the real defect and it is consistent.** The openings are literally
+   *"which of the following is a"* and *"which of the following is an"* — the same stem with
+   an article changed. Two questions in a batch share two thirds of their meaningful words.
+   Structure has never been the problem, and a grader checking structure would score these
+   batches full marks.
+
+   **The "`avoid` does not work at 8B" claim was wrong.** A top-up on a fresh concept came
+   back 100% new. The 6-of-7 duplicates that produced that claim were on Arrays, which
+   already held seven items — so the honest finding is that a concept *saturates* after
+   roughly one batch, not that `avoid` is ignored. Widening a pool means more concepts;
+   deepening one has a ceiling.
+
+   **The malformed JSON is not a context-window problem either.** That hypothesis predicted
+   the parse rate would improve once `num_ctx` was sized properly. It fell to 25% instead,
+   and the eval could not say why because it reported bad JSON and a slow machine as the
+   same `batch unusable`. With the causes separated: 2 unparseable, 0 timeouts. The salvage
+   pass earns its place on the merits.
+
 4. **The acceptance run happened, at 4/6 = 67%** — below the 75–90% band, but n=6 is too few
    to read as a verdict, and three of the eight Arrays items test the same array-vs-linked-list
    fact, so the number is less informative than it looks.
