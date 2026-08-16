@@ -94,18 +94,16 @@ public struct SessionItemGenerator: Sendable {
             capability: .generateItems,
             request: CompletionRequest(
                 model: "", messages: [.init(role: .user, content: rendered.text)],
-                // Headroom, not a fix for anything observed: measured against `qwen3:8b`,
-                // a six-item batch spends ~1,600 output tokens, so eight should land near
-                // 2,100 and 4,096 was never the binding constraint. Raised anyway because
-                // the margin is free and a batch truncated mid-array fails validation for
-                // a reason that has nothing to do with the questions.
+                // Measured, not generous: a six-item batch spends ~1,600 output tokens on
+                // `qwen3:8b`, so eight lands near 2,100 and 4,096 is comfortable.
                 //
-                // The timeout is measured too: batches take 130–190 s on `qwen3:8b`, and one
-                // exceeded a 240 s ceiling once the machine was also running tests. A
-                // generation timeout costs two minutes and returns nothing, so the ceiling
-                // wants real headroom over the observed spread, not a round number just
-                // above the mean.
-                maxOutputTokens: 8192, temperature: 0.5, timeout: 420),
+                // This was 8,192 for a while, described in this comment as headroom that
+                // "costs nothing". It does. `num_predict` sizes `num_ctx` in the Ollama
+                // provider, `num_ctx` is allocated as KV cache whether it is used or not, and
+                // a 10k window for 1,800 tokens of output made generation slow enough to hit
+                // its own timeout. The ceiling is a claim about what the reply might be, and
+                // claiming four times what it is has a price.
+                maxOutputTokens: 4096, temperature: 0.5, timeout: 420),
             context: context)
 
         let outcome = try await validator.validate(
@@ -128,7 +126,7 @@ public struct SessionItemGenerator: Sendable {
                         .init(role: .user, content: rendered.text),
                         .init(role: .assistant, content: response.text),
                         .init(role: .user, content: complaint),
-                    ], maxOutputTokens: 8192, temperature: 0, timeout: 420)
+                    ], maxOutputTokens: 4096, temperature: 0, timeout: 420)
                 return try await dispatcher.dispatch(capability: .generateItems,
                                                      request: repairRequest,
                                                      context: context).text

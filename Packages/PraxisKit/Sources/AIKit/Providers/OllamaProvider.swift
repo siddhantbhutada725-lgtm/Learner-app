@@ -159,6 +159,18 @@ public actor OllamaProvider: ModelProvider {
         var options: [String: Any] = [
             "temperature": request.temperature,
             "num_predict": request.maxOutputTokens,
+            // **Ollama's default context is 4,096 tokens regardless of what the model can
+            // do**, and it is not inferred from `num_predict`. Asking for 8,192 output
+            // tokens in a 4,096 window does not fail — `--context-shift` silently slides the
+            // window, so the model loses the start of its own reply while still writing the
+            // end of it. A batch that context-shifts mid-array produces exactly the
+            // structurally broken JSON this app has been repairing, and generation crawls.
+            //
+            // Sized from the actual request: what goes in, what may come out, and a margin
+            // for the estimate being a character-count approximation. Capped at 32k because
+            // the window is allocated as KV cache whether it is used or not.
+            "num_ctx": min(max(request.estimatedInputTokens + request.maxOutputTokens
+                               + 1_024, 4_096), 32_768),
         ]
         if !request.stopSequences.isEmpty { options["stop"] = request.stopSequences }
 

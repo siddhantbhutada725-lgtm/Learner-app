@@ -32,6 +32,13 @@ struct ItemsScore {
     /// Batches that produced at least one usable item, over batches attempted.
     var batchesUsable = 0
     var batchesAttempted = 0
+    /// Why the others failed. Kept apart because "the model wrote bad JSON" and "the machine
+    /// did not answer in time" are different facts with different fixes, and a single
+    /// "unusable" count cannot tell them apart — which is exactly how a slow machine gets
+    /// recorded as a bad model.
+    var transportFailures = 0
+    var parseFailures = 0
+    var emptyBatches = 0
     /// Items that survived the draft-building checks, over items the model returned.
     var itemsKept = 0
     var itemsReturned = 0
@@ -186,6 +193,11 @@ func runItemsEval(root: URL, models: [String], ollamaURL: URL, templateID: Strin
                          (score.openingVariety.max() ?? 0) * 100,
                          score.openingVariety.count))
         }
+        if score.transportFailures + score.parseFailures + score.emptyBatches > 0 {
+            print("  failures: \(score.transportFailures) transport · "
+                + "\(score.parseFailures) unparseable · \(score.emptyBatches) empty "
+                + "of \(score.batchesAttempted) batches")
+        }
         if !score.topUpYield.isEmpty {
             print(String(format: "  top-up   ranged %.0f%%–%.0f%% new across %d batches",
                          (score.topUpYield.min() ?? 0) * 100,
@@ -243,19 +255,36 @@ private func generateBatch(testCase: ItemsCase, avoid: [String], model: String,
         "recent_mistakes": "(nothing recorded yet)",
     ]) else { return nil }
 
-    guard let response = try? await provider.complete(CompletionRequest(
-        model: model, messages: [.init(role: .user, content: rendered.text)],
-        maxOutputTokens: 8192, temperature: 0.5, timeout: 420))
-    else { return nil }
+    let started = Date()
+    let response: CompletionResponse
+    do {
+        response = try await provider.complete(CompletionRequest(
+            model: model, messages: [.init(role: .user, content: rendered.text)],
+            maxOutputTokens: 4096, temperature: 0.5, timeout: 420))
+    } catch {
+        score.transportFailures += 1
+        print(String(format: "      transport failure after %.0fs: %@",
+                     Date().timeIntervalSince(started), String(describing: error)))
+        return nil
+    }
 
-    guard let payload = try? await validator.validate(
-        ItemsPayload.self, text: response.text,
-        semanticCheck: { payload in
-            guard !payload.items.isEmpty else {
-                throw OutputValidator.Failure.semantic("no items")
-            }
-        })
-    else { return nil }
+    let payload: OutputValidator.Outcome<ItemsPayload>
+    do {
+        payload = try await validator.validate(
+            ItemsPayload.self, text: response.text,
+            semanticCheck: { payload in
+                guard !payload.items.isEmpty else {
+                    throw OutputValidator.Failure.semantic("no items")
+                }
+            })
+    } catch {
+        if case OutputValidator.Failure.semantic = error { score.emptyBatches += 1 }
+        else { score.parseFailures += 1 }
+        print(String(format: "      unparseable after %.0fs (%d chars, %d tokens out): %@",
+                     Date().timeIntervalSince(started), response.text.count,
+                     response.usage.output, String(String(describing: error).prefix(90))))
+        return nil
+    }
 
     if payload.neededRepair { score.repairs += 1 }
     score.itemsReturned += payload.value.items.count
