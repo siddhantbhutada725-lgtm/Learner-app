@@ -70,6 +70,14 @@ let ollamaURL = URL(string: option("--ollama") ?? "http://localhost:11434")!
 /// the point of prompts being versioned files rather than literals (ADR-018).
 let templateID = option("--prompt") ?? capability
 
+// Items are not scored like classifications either: the failure mode is seven questions
+// that are individually correct and collectively one question.
+if capability == "generate_session_items" {
+    await runItemsEval(root: root, models: models, ollamaURL: ollamaURL,
+                       templateID: templateID,
+                       repeats: Int(option("--repeat") ?? "1") ?? 1)
+}
+
 // Graphs are not scored like classifications: the answer is a structure, not a label.
 if capability == "generate_concept_graph" {
     await runGraphEval(root: root, models: models, ollamaURL: ollamaURL,

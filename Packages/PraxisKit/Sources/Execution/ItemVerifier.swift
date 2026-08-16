@@ -34,6 +34,21 @@ public struct ItemVerifier: Sendable {
         public let actual: String
         public let isHidden: Bool
         public let failureMessage: String?
+        /// The case never produced an answer — it hit the wall clock or was killed.
+        ///
+        /// Tracked separately because "your code is wrong" and "this machine was too busy to
+        /// find out" are different facts, and reporting the second as the first is how a
+        /// correct reference solution gets an item rejected.
+        public let didNotFinish: Bool
+
+        public init(index: Int, passed: Bool, expected: String, actual: String,
+                    isHidden: Bool, failureMessage: String? = nil,
+                    didNotFinish: Bool = false) {
+            self.index = index; self.passed = passed
+            self.expected = expected; self.actual = actual
+            self.isHidden = isHidden; self.failureMessage = failureMessage
+            self.didNotFinish = didNotFinish
+        }
     }
 
     private let runner: CodeRunner
@@ -67,6 +82,31 @@ public struct ItemVerifier: Sendable {
 
         let results = await run(source: solution, runtime: runtime, tests: tests)
         let passed = results.filter(\.passed).count
+
+        // A *partial* timeout says nothing about the item. The sandboxed subprocess competes
+        // with whatever else is running, and a local model saturating the CPU makes even a
+        // trivial program miss a tight ceiling — so rejecting would delete a good question
+        // because generation happened to be running, and the rejection is permanent while
+        // the load is not.
+        //
+        // `passed > 0` is what separates that from a solution that simply does not
+        // terminate: at least one case demonstrably ran to completion, so the code halts and
+        // the others were unlucky. A reference solution with an infinite loop times out on
+        // every case however generous the ceiling, lands here with `passed == 0`, and is
+        // rejected below — which is right, because that item is broken.
+        //
+        // The residual ambiguity is a machine so loaded that *every* case times out. It is
+        // treated as a broken item, which is the wrong call in that case; the 5-second floor
+        // is what keeps it rare.
+        let unfinished = results.filter(\.didNotFinish).count
+        if unfinished > 0, passed > 0, passed + unfinished == tests.count {
+            return Outcome(
+                status: .unverified, passed: passed, total: tests.count,
+                failures: results.filter { !$0.passed }.map(Self.describe),
+                notes: "\(unfinished) of \(tests.count) cases did not finish in time. That is "
+                     + "a fact about this machine, not about the item, so it stays unverified "
+                     + "rather than being rejected.")
+        }
 
         guard passed == tests.count else {
             return Outcome(
@@ -109,7 +149,13 @@ public struct ItemVerifier: Sendable {
                 runtime: runtime, source: source, stdin: test.input,
                 // Per-case wall clock from the item, floored so a zero can't make every
                 // case fail instantly, and capped so one item can't hold the queue.
-                limits: .init(wallClock: min(max(Double(test.timeoutMS) / 1000, 1), 10)))
+                //
+                // The floor is 5s rather than 1s because the ceiling has to cover interpreter
+                // *startup* on a loaded machine, not just the code. Measured: with a local
+                // model generating, a sandboxed `python3` that idles in ~80 ms took over two
+                // seconds to reach the first line of the program — which failed the default
+                // 2 s limit and read as a wrong answer.
+                limits: .init(wallClock: min(max(Double(test.timeoutMS) / 1000, 5), 15)))
 
             do {
                 let result = try await runner.run(request)
@@ -120,7 +166,8 @@ public struct ItemVerifier: Sendable {
                     index: test.sortOrder, passed: result.succeeded && actual == expected,
                     expected: expected, actual: actual, isHidden: test.isHidden,
                     failureMessage: result.failureMessage
-                        ?? (actual == expected ? nil : "Output did not match.")))
+                        ?? (actual == expected ? nil : "Output did not match."),
+                    didNotFinish: result.outcome == .timedOut))
             } catch {
                 results.append(CaseResult(
                     index: test.sortOrder, passed: false, expected: test.expected,

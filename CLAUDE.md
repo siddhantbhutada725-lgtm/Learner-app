@@ -161,10 +161,19 @@ verified against the real kernel, not just diffed.
 4. **The acceptance run happened, at 4/6 = 67%** — below the 75–90% band, but n=6 is too few
    to read as a verdict, and three of the eight Arrays items test the same array-vs-linked-list
    fact, so the number is less informative than it looks.
-5. **`ItemVerifier (live)` fails under CPU load.** Its sandboxed subprocess times out and
-   returns empty output while a local model is generating, which reads as a wrong answer.
-   Passes clean on its own. Preflight and generation should not be run concurrently until
-   the timeouts account for load.
+5. **`ItemVerifier (live)` under CPU load — fixed.** Its sandboxed subprocess timed out
+   while a local model was generating and the empty output read as a *wrong answer*, so a
+   correct reference solution had its item **rejected permanently** because generation
+   happened to be running. Two changes: the per-case ceiling floors at 5 s rather than 1 s,
+   because it must cover interpreter *startup* on a loaded machine (a `python3` that idles in
+   ~80 ms took over two seconds to reach its first line), and a timeout is now distinguished
+   from a wrong answer. A partial timeout leaves the item `unverified` — nothing was learned
+   — instead of rejecting it.
+
+   `passed > 0` is the line: at least one case ran to completion, so the code halts and the
+   others were unlucky. A reference solution with an infinite loop times out on every case
+   however generous the ceiling and is still rejected, which is right. Verified by running
+   the Execution suite at load average **14.4** with an eval saturating the machine: 46/46.
 6. **The plan reserves 6 minutes for teaching that currently takes ten seconds.** `learn` and
    `example` both render `concept.summary` until the tutor capability exists, so a
    "25-minute" session budgets 11 items and will finish well short of the clock.

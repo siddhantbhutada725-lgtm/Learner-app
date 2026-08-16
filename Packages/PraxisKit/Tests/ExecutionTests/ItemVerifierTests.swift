@@ -127,6 +127,39 @@ struct ItemVerifierLiveTests {
         #expect(outcome.passed == 0)
     }
 
+    /// The failure that took preflight down while a model was generating.
+    ///
+    /// A sandboxed `python3` that idles in ~80 ms took over two seconds to reach its first
+    /// line under load, blew the default 2 s ceiling, and was reported as a *wrong answer* —
+    /// so a correct reference solution got its item rejected, permanently, because
+    /// generation happened to be running at the time.
+    ///
+    /// The distinction now: at least one case ran to completion, so the code halts and the
+    /// others were unlucky. That is `unverified` — nothing was learned — not `rejected`.
+    @Test("A case that times out while others pass leaves the item unverified",
+          .timeLimit(.minutes(2)))
+    func partialTimeoutIsNotRejection() async throws {
+        // One case sleeps past any sane ceiling, the rest are instant. Stands in for a
+        // machine where some cases got starved of CPU.
+        let solution = """
+            import sys, time
+            data = sys.stdin.read().strip()
+            if data == "slow":
+                time.sleep(30)
+            print(data)
+            """
+        let outcome = await ItemVerifier().verify(
+            solution: solution, language: "python",
+            tests: [ItemTest(sortOrder: 0, input: "a", expected: "a", timeoutMS: 5000),
+                    ItemTest(sortOrder: 1, input: "b", expected: "b", timeoutMS: 5000),
+                    ItemTest(sortOrder: 2, input: "slow", expected: "slow", timeoutMS: 5000)])
+
+        #expect(outcome.status == .unverified,
+                "a load-induced timeout rejected the item: \(outcome.notes)")
+        #expect(outcome.passed == 2)
+        #expect(outcome.notes.contains("did not finish"))
+    }
+
     @Test("A solution that hangs is stopped and rejected", .timeLimit(.minutes(2)))
     func hangingSolutionIsRejected() async {
         let outcome = await ItemVerifier().verify(

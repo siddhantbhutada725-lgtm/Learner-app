@@ -1,0 +1,3 @@
+{"id":"hash-tables","skill":"Data Structures & Algorithms","concept":"Hash Tables","summary":"Key-value storage with average O(1) lookup via hashing. Collisions resolved by chaining or open addressing; worst case is linear.","target_rating":1150,"count":7}
+{"id":"binary-search","skill":"Data Structures & Algorithms","concept":"Binary Search","summary":"Halving a sorted range to locate a value in O(log n) — and searching over an answer space rather than an array.","target_rating":1150,"count":7}
+{"id":"dynamic-programming","skill":"Data Structures & Algorithms","concept":"Dynamic Programming","summary":"Overlapping subproblems and optimal substructure. Memoisation versus tabulation, and finding the state that makes the recurrence work.","target_rating":1250,"count":7}
