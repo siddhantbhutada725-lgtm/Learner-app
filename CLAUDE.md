@@ -31,7 +31,7 @@ that `SessionPlanner` and `ReviewQueue` agree, which was never in doubt. `Sessio
 exists so the assertions read what the app actually planned; unwiring now fails the suite
 rather than one test.
 
-**Verified:** 604 tests. Crash harness green at 200 iterations against v006 (256,489 durable
+**Verified:** 611 tests. Crash harness green at 200 iterations against v006 (256,489 durable
 writes, zero corruption, zero lost writes).
 
 ### The mastery blocker, found by the first real session — and closed
@@ -65,9 +65,18 @@ It is **unreachable on this machine and that is correct** — `verifyItem` floor
 than letting `qwen3:8b` mark its own homework. A test pins that. Add a free-tier cloud key
 and `cross_model` starts working; until then, hand confirmation is the only route.
 
-**Still unwired:** nothing calls `ItemAnswerVerifier` yet. `docs/08 § 7` wants it as a
-background job at low priority that never blocks a session, and `AIJobQueue` still has no
-registered handlers.
+`VerificationCoordinator` runs it as the background job `docs/08 § 7` asks for: queued after
+generation, worked at maintenance priority, never blocking a session. It also gives
+`AIJobQueue` its **first registered handler** — until now the queue had none at all, and
+`drain` marks a job *dead* when no handler exists for its capability, so an unregistered
+queue does not merely fail to do work, it destroys it.
+
+**A test-harness trap worth knowing about.** `AppEnvironment` resolves bundled prompts from
+`Bundle.main`, which under a test runner is the runner — so every AppShell test that reaches
+a capability fails while *loading the prompt* rather than doing the thing under test. Three
+assertions in `VerificationJobTests` passed for exactly that reason before the harness
+started copying `prompts/capabilities` into the environment's override directory. If an
+AppShell test involving a model passes suspiciously early, check this first.
 
 **Card approval lives in the recap** (`UF-04`), not on a screen of its own: that is the one
 moment the material is fresh enough to judge a card in a second, and a separate inbox is a

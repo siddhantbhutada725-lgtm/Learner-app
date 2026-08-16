@@ -96,6 +96,10 @@ public final class SessionStore {
     /// a generator with no caller is the exact bug this milestone already shipped twice.
     public var onSessionCompleted: (@MainActor ([Int64], String) async -> Void)?
 
+    /// Called after a batch of items is stored, with the skill they belong to. Wired by the
+    /// composition root to queue background verification (`docs/08 § 7`).
+    public var onItemsGenerated: (@MainActor (Int64) async -> Void)?
+
     /// The background pool warm-up for whatever Today is currently offering. Cancelled and
     /// replaced when Today reloads, so switching skills doesn't leave batches generating for
     /// a plan nobody is going to run.
@@ -412,6 +416,7 @@ public final class SessionStore {
                 generated \(inserted.count) item(s) for “\(concept.name)” \
                 via \(result.modelID), \(result.rejected.count) rejected
                 """)
+            if !inserted.isEmpty { await onItemsGenerated?(skillID) }
         } catch {
             logger.error("""
                 item generation failed for “\(concept.name)”: \(String(describing: error))

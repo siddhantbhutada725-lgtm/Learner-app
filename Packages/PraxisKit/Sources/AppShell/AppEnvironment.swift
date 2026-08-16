@@ -35,6 +35,7 @@ public final class AppEnvironment {
     public let cardRepository: CardRepository
     public let session: SessionStore
     public let review: ReviewStore
+    public let verification: VerificationCoordinator
 
     /// Populated by `runLaunchChecks()`. Drives the recovery screen (S20).
     public private(set) var launchReport: LaunchReport?
@@ -82,6 +83,15 @@ public final class AppEnvironment {
         self.session = SessionStore(sessions: sessionRepository, items: itemRepository,
                                     knowledge: repository, cards: cardRepository,
                                     ai: ai, clock: clock)
+        let verification = VerificationCoordinator(items: itemRepository, ai: ai)
+        self.verification = verification
+        // The one production caller of item verification. `docs/08 § 7` wants it queued
+        // after generation and worked in the background — never blocking a session.
+        self.session.onItemsGenerated = { [weak verification] skillID in
+            await verification?.enqueue(skillID: skillID)
+            verification?.drainInBackground()
+        }
+
         let review = ReviewStore(cards: cardRepository, knowledge: repository, ai: ai,
                                  clock: clock)
         self.review = review
@@ -126,6 +136,10 @@ public final class AppEnvironment {
         )
         await backUpIfDue()
         await ai.start()
+        // Registered before the first drain, or every queued job is marked dead for want of
+        // a handler — which is what an unregistered queue does to work it is holding.
+        await verification.register()
+        verification.drainInBackground()
     }
 
     /// Takes a daily backup if the newest one is over 24 hours old.
