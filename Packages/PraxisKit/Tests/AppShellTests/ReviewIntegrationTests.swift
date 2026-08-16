@@ -158,11 +158,32 @@ struct ReviewIntegrationTests {
     /// The backlog wording has to be the same promise Today makes and S07 keeps.
     @Test("A capped day is described as spread forward, not as a debt")
     func todayStatesTheBacklog() {
-        let suggestions = SessionStore.reviewSuggestions((concepts: [], due: 40, deferred: 100))
+        let suggestions = SessionStore.reviewSuggestions(
+            (concepts: [], due: 40, deferred: 100), secondsPerCard: nil)
         let detail = try? #require(suggestions.first?.detail)
         #expect(detail?.contains("140 due") == true)
         #expect(detail?.contains("40 today") == true)
         #expect(detail?.contains("Nothing is lost") == true)
+    }
+
+    /// The estimate comes from the learner's own median, and is omitted when there is no
+    /// history — a made-up constant is the sort of number that trains people to ignore every
+    /// other number on the screen.
+    @Test("The review estimate uses real timings, or says nothing")
+    func reviewDurationEstimate() {
+        let none = SessionStore.reviewSuggestions((concepts: [], due: 30, deferred: 0),
+                                                  secondsPerCard: nil)
+        #expect(none.first?.detail.contains("min") == false)
+
+        let timed = SessionStore.reviewSuggestions((concepts: [], due: 30, deferred: 0),
+                                                   secondsPerCard: 24)
+        #expect(timed.first?.detail.contains("~12 min") == true,
+                "got “\(timed.first?.detail ?? "")”")
+
+        // A handful of quick cards should not read as "~0 min".
+        let tiny = SessionStore.reviewSuggestions((concepts: [], due: 2, deferred: 0),
+                                                  secondsPerCard: 8)
+        #expect(tiny.first?.detail.contains("under a minute") == true)
     }
 
     // MARK: - The mix

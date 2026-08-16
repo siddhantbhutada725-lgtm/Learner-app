@@ -241,6 +241,24 @@ public actor CardRepository {
         }
     }
 
+    /// The learner's own median review time, for estimating how long a queue will take.
+    ///
+    /// Median rather than mean: one card left open while someone answered the door would
+    /// drag a mean into uselessness, and the estimate on Today is the number that decides
+    /// whether they start at all. `nil` until there is enough history to be worth using —
+    /// a median of three reviews is not a fact about anyone.
+    public func medianReviewSeconds(minimumSamples: Int = 20) async throws -> Double? {
+        try await database.read { db in
+            let durations = try Int.fetchAll(db, sql: """
+                SELECT duration_ms FROM review
+                 WHERE duration_ms > 0 ORDER BY reviewed_at DESC LIMIT 200
+                """)
+            guard durations.count >= minimumSamples else { return nil }
+            let sorted = durations.sorted()
+            return Double(sorted[sorted.count / 2]) / 1000
+        }
+    }
+
     /// How many reviews exist. The gate for parameter optimisation (`FR-SRS-08`).
     public func reviewCount() async throws -> Int {
         try await database.read { db in

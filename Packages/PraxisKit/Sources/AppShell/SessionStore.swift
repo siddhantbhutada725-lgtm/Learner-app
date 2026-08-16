@@ -198,7 +198,10 @@ public final class SessionStore {
             lastPlan = plan
             today = TodayScreenModel.ready(plan: plan, skillName: skill.name,
                                            dateLabel: dateLabel, week: week,
-                                           suggestions: Self.reviewSuggestions(review),
+                                           suggestions: Self.reviewSuggestions(
+                                               review,
+                                               secondsPerCard: try? await cards
+                                                   .medianReviewSeconds()),
                                            banner: nil)
 
             // Start writing the questions now, while the user is still reading Today. On a
@@ -219,16 +222,28 @@ public final class SessionStore {
     /// Deliberately silent on an empty queue rather than showing "0 due": a dashboard that
     /// reports zeroes trains people to stop reading it, and this row is the one place the
     /// app gets to say something true and actionable.
-    static func reviewSuggestions(_ review: (concepts: [Int64], due: Int, deferred: Int))
-        -> [TodayScreenModel.Suggestion] {
+    static func reviewSuggestions(_ review: (concepts: [Int64], due: Int, deferred: Int),
+                                  secondsPerCard: Double?) -> [TodayScreenModel.Suggestion] {
         guard review.due > 0 else { return [] }
         let detail = review.deferred > 0
             // The backlog is stated with the reassurance attached, exactly as on S07.
             ? "\(review.due + review.deferred) due — \(review.due) today, the rest spread "
               + "forward. Nothing is lost."
             : "\(review.due) card\(review.due == 1 ? "" : "s") ready."
-        return [.init(title: "Review", detail: detail, actionLabel: "Start review",
-                      kind: .review)]
+        return [.init(title: "Review",
+                      detail: detail + Self.durationSuffix(review.due, secondsPerCard),
+                      actionLabel: "Start review", kind: .review)]
+    }
+
+    /// " · ~14 min", from the learner's own median review time.
+    ///
+    /// Omitted entirely rather than guessed when there is no history: an estimate built from
+    /// a made-up constant is the sort of number that quietly trains people to ignore every
+    /// other number on the screen.
+    static func durationSuffix(_ count: Int, _ secondsPerCard: Double?) -> String {
+        guard let secondsPerCard, count > 0 else { return "" }
+        let minutes = Int((Double(count) * secondsPerCard / 60).rounded())
+        return minutes < 1 ? " · under a minute" : " · ~\(minutes) min"
     }
 
     private func weekSummary() async -> TodayScreenModel.Week {

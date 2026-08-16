@@ -16,7 +16,16 @@ M5 shipped so far: `FSRS` (FSRS-6, ported from the reference implementation) · 
 routing, unclamped forecast) · schema `v006` (card, review) · `CardRepository` ·
 `CardGenerator` + `generate_cards` · `ReviewStore` · S07 Review · `dueConcepts` wired into
 `SessionPlanner` · a review card on Today · the `user_confirmed`/`rejected` path in S02 ·
-the card approval queue in the recap.
+the card approval queue in the recap · `verify_item` + `VerificationCoordinator` ·
+`FSRSOptimizer` behind the 1,000-review gate. **M5's roadmap bullets are all shipped.**
+
+**The optimiser judges itself on held-out reviews, not on what it fitted.** A threshold on
+training loss cannot work here and the measurement says why: fitting a learner who already
+matches the defaults produced apparent gains of up to **0.28%** from noise alone, while a
+genuinely different learner's *entire achievable* gain was **0.53%** — log loss is dominated
+by the irreducible randomness of whether someone recalls a card, so even a perfect model
+moves it barely at all. Those numbers are too close for any threshold to separate honestly.
+Splitting by recency and scoring on unseen reviews separates them cleanly.
 
 **FSRS is validated against the published vectors**, not against itself — the canonical
 interval sequence, stability/difficulty to 1e-4, the learning and relearning ladders, the
@@ -31,7 +40,7 @@ that `SessionPlanner` and `ReviewQueue` agree, which was never in doubt. `Sessio
 exists so the assertions read what the app actually planned; unwiring now fails the suite
 rather than one test.
 
-**Verified:** 611 tests. Crash harness green at 200 iterations against v006 (256,489 durable
+**Verified:** 621 tests. Crash harness green at 200 iterations against v006 (256,489 durable
 writes, zero corruption, zero lost writes).
 
 ### The mastery blocker, found by the first real session — and closed
