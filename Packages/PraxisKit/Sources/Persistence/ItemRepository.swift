@@ -36,6 +36,12 @@ public actor ItemRepository {
 
         /// Tests the learner may see before submitting. Hidden ones still run.
         public var visibleTests: [ItemTest] { tests.filter { !$0.isHidden } }
+
+        public init(item: Item, options: [ItemOption] = [], tests: [ItemTest] = [],
+                    conceptIDs: [Int64] = []) {
+            self.item = item; self.options = options
+            self.tests = tests; self.conceptIDs = conceptIDs
+        }
     }
 
     /// What to store for a newly generated item.

@@ -31,7 +31,7 @@ that `SessionPlanner` and `ReviewQueue` agree, which was never in doubt. `Sessio
 exists so the assertions read what the app actually planned; unwiring now fails the suite
 rather than one test.
 
-**Verified:** 594 tests. Crash harness green at 200 iterations against v006 (256,489 durable
+**Verified:** 604 tests. Crash harness green at 200 iterations against v006 (256,489 durable
 writes, zero corruption, zero lost writes).
 
 ### The mastery blocker, found by the first real session — and closed
@@ -53,9 +53,21 @@ Confirming does **not** re-score the attempt that prompted it — that attempt i
 durable and rewriting history on a later click would make the learner model depend on when
 the user got round to voting.
 
-**Still unbuilt:** the AI half of the ladder. `verify_item` has no prompt and no capability,
-so `cross_model` is unreachable until a free-tier cloud key exists. Nothing regresses without
-it — items simply stay unverified unless confirmed by hand.
+**The AI half now exists too.** `ItemAnswerVerifier` sits the question **blind** — the
+verifier is never shown the recorded key, because a model shown the key agrees with it and
+verification becomes an expensive way of confirming the generator. Disagreement is rejection,
+not a tie-break; a named flaw rejects *even when the answer agrees*, because an ambiguous item
+will mark a learner wrong for being right; and confident agreement is required, since a model
+that picked the right option while unsure has confirmed nothing.
+
+It is **unreachable on this machine and that is correct** — `verifyItem` floors at
+`freeCloud` and defers, so with only Ollama configured it throws `noModelConfigured` rather
+than letting `qwen3:8b` mark its own homework. A test pins that. Add a free-tier cloud key
+and `cross_model` starts working; until then, hand confirmation is the only route.
+
+**Still unwired:** nothing calls `ItemAnswerVerifier` yet. `docs/08 § 7` wants it as a
+background job at low priority that never blocks a session, and `AIJobQueue` still has no
+registered handlers.
 
 **Card approval lives in the recap** (`UF-04`), not on a screen of its own: that is the one
 moment the material is fresh enough to judge a card in a second, and a separate inbox is a
