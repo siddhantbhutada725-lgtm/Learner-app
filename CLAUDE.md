@@ -15,7 +15,7 @@ M5 shipped so far: `FSRS` (FSRS-6, ported from the reference implementation) · 
 (daily cap, backlog spread forward with a reserved share for on-schedule cards, leech
 routing, unclamped forecast) · schema `v006` (card, review) · `CardRepository` ·
 `CardGenerator` + `generate_cards` · `ReviewStore` · S07 Review · `dueConcepts` wired into
-`SessionPlanner` · a review card on Today.
+`SessionPlanner` · a review card on Today · the `user_confirmed`/`rejected` path in S02.
 
 **FSRS is validated against the published vectors**, not against itself — the canonical
 interval sequence, stability/difficulty to 1e-4, the learning and relearning ladders, the
@@ -30,22 +30,31 @@ that `SessionPlanner` and `ReviewQueue` agree, which was never in doubt. `Sessio
 exists so the assertions read what the app actually planned; unwiring now fails the suite
 rather than one test.
 
-**Verified:** 584 tests. Crash harness green at 200 iterations against v006 (256,489 durable
+**Verified:** 592 tests. Crash harness green at 200 iterations against v006 (256,489 durable
 writes, zero corruption, zero lost writes).
 
-### ⚠️ M5's open blocker, found by the first real session
+### The mastery blocker, found by the first real session — and closed
 
 **A real session recorded six attempts and moved mastery not at all.** `concept_mastery` had
-zero rows and θ sat at 1200 for every attempt. Nothing is broken: generated MCQs are
-`unverified`, `FR-ITM-05` correctly refuses to let those move mastery — and **nothing in the
-app can promote an MCQ past `unverified`**. `ItemVerifier` covers the `executed` tier, which
-is code items with tests. Cross-model and user-confirmed are unbuilt.
+zero rows and θ sat at 1200 throughout. Nothing was broken: generated MCQs are `unverified`,
+`FR-ITM-05` correctly refuses to let those move mastery, and there was no way for an MCQ to
+leave `unverified`.
 
-So the verification ladder has a rung missing for the one item kind the generator produces,
-and until it exists FSRS would schedule review against a mastery signal that is permanently
-zero. **Settle this before cards go on top of it.** Two candidates, not yet chosen: a second
-local model checking the answer key, or promoting to `user_confirmed` implicitly when the
-learner does *not* dispute the feedback.
+**The design already answered it** — [`docs/08 § 7`](docs/08-ai-architecture.md) specifies the
+ladder, and `verifyItem` in the capability registry floors at `freeCloud` with
+`whenDegraded: .defer_` and the comment *"two models from the same family agreeing is not
+verification"*. So on a local-only setup `verify_item` defers forever **by design**, and the
+specified route is the one that outranks everything anyway: the learner's own verdict.
+
+S02's feedback now asks *"was this question fair and correctly marked?"* on unverified items
+only, after the explanation. Yes → `user_confirmed`, no → `rejected` and never selected again.
+Confirming does **not** re-score the attempt that prompted it — that attempt is already
+durable and rewriting history on a later click would make the learner model depend on when
+the user got round to voting.
+
+**Still unbuilt:** the AI half of the ladder. `verify_item` has no prompt and no capability,
+so `cross_model` is unreachable until a free-tier cloud key exists. Nothing regresses without
+it — items simply stay unverified unless confirmed by hand.
 
 ### ⚠️ What the first dogfooding attempt found, before anyone sat down
 

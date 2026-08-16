@@ -45,6 +45,9 @@ public struct RootView: View {
             onHint: { Task { await environment.session.takeHint() } },
             onAdapt: { _ in },
             onDispute: { Task { await environment.session.dispute() } },
+            onVerify: { isSound in
+                Task { await environment.session.confirmItem(isSound: isSound) }
+            },
             onExit: { Task { await leaveSession() } })
     }
 

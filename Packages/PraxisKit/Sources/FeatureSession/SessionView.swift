@@ -13,6 +13,9 @@ public struct SessionView: View {
     private let onHint: () -> Void
     private let onAdapt: (SessionScreenModel.Learn.Adaptation) -> Void
     private let onDispute: () -> Void
+    /// `docs/08 § 7`: the learner's verdict on whether the *item* is sound, as opposed to
+    /// `onDispute`, which contests the grade of one answer.
+    private let onVerify: (Bool) -> Void
     private let onExit: () -> Void
 
     @State private var selectedOption: Int?
@@ -26,6 +29,7 @@ public struct SessionView: View {
                 onHint: @escaping () -> Void,
                 onAdapt: @escaping (SessionScreenModel.Learn.Adaptation) -> Void,
                 onDispute: @escaping () -> Void,
+                onVerify: @escaping (Bool) -> Void = { _ in },
                 onExit: @escaping () -> Void) {
         self.model = model
         self.onAnswer = onAnswer
@@ -35,6 +39,7 @@ public struct SessionView: View {
         self.onHint = onHint
         self.onAdapt = onAdapt
         self.onDispute = onDispute
+        self.onVerify = onVerify
         self.onExit = onExit
     }
 
@@ -289,6 +294,25 @@ public struct SessionView: View {
                 Text(explanation)
                     .font(Token.Type_.reading)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+
+            // The only route to a mastery-eligible item without a cloud model
+            // (`docs/08 § 7`). Placed after the explanation on purpose: the judgement is
+            // only worth anything once they have seen what the item claims is correct.
+            if let verification = feedback.verification {
+                HStack(spacing: Token.Space.md) {
+                    Text(verification.question)
+                        .font(.caption)
+                        .foregroundStyle(Token.Color_.secondaryLabel)
+                    Button(verification.confirmLabel) { onVerify(true) }
+                        .controlSize(.small)
+                    Button(verification.rejectLabel) { onVerify(false) }
+                        .controlSize(.small)
+                    Spacer()
+                }
+                .padding(Token.Space.sm)
+                .background(Token.Color_.controlBackground,
+                            in: .rect(cornerRadius: Token.Radius.control))
             }
 
             HStack(spacing: Token.Space.md) {

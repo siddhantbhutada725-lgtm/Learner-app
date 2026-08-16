@@ -126,6 +126,31 @@ public struct SessionScreenModel: Sendable, Equatable {
         public let rubric: [RubricLine]
         public let thetaDelta: Double?
         public let modelID: String?
+        /// Set when the item is still `unverified` and the learner's judgement is the only
+        /// thing that can promote it (`docs/08 § 7`).
+        ///
+        /// Shown because it is the *only* route to a mastery-eligible item on a local-only
+        /// setup: `verify_item` floors at the free-cloud tier and defers rather than letting
+        /// the generator's own family check its own work. Without this affordance every item
+        /// stays unverified, so θ never moves however much the learner studies — which is
+        /// exactly what the first real session recorded.
+        public let verification: VerificationPrompt?
+
+        /// `docs/08 § 7`: the user marking an item good or bad is the highest authority in
+        /// the ladder, and permanent.
+        public struct VerificationPrompt: Sendable, Equatable {
+            public let question: String
+            public let confirmLabel: String
+            public let rejectLabel: String
+
+            public init(question: String = "Was this question fair and correctly marked?",
+                        confirmLabel: String = "Yes",
+                        rejectLabel: String = "No — something's wrong with it") {
+                self.question = question
+                self.confirmLabel = confirmLabel
+                self.rejectLabel = rejectLabel
+            }
+        }
 
         public struct RubricLine: Sendable, Equatable, Identifiable {
             public var id: String { name }
@@ -141,8 +166,10 @@ public struct SessionScreenModel: Sendable, Equatable {
         public init(isCorrect: Bool, score: Double? = nil, correctAnswer: String? = nil,
                     explanation: String? = nil, chosenRationale: String? = nil,
                     rubric: [RubricLine] = [], thetaDelta: Double? = nil,
-                    modelID: String? = nil) {
+                    modelID: String? = nil,
+                    verification: VerificationPrompt? = nil) {
             self.isCorrect = isCorrect; self.score = score
+            self.verification = verification
             self.correctAnswer = correctAnswer; self.explanation = explanation
             self.chosenRationale = chosenRationale; self.rubric = rubric
             self.thetaDelta = thetaDelta; self.modelID = modelID

@@ -739,7 +739,11 @@ public final class SessionStore {
                     .init(name: $0.name, met: $0.met, note: $0.note)
                 },
                 thetaDelta: outcome.learnerTheta - (attempt.thetaBefore ?? outcome.learnerTheta),
-                modelID: grade?.modelID)),
+                modelID: grade?.modelID,
+                // Only asked when the learner's answer is the one thing that could promote
+                // this item. A verified item needs no vote, and asking on every card would
+                // train people to click past it.
+                verification: loaded.item.contributesToMastery ? nil : .init())),
             wasResumed: state.wasResumed)
 
         await checkpoint()
@@ -777,6 +781,46 @@ public final class SessionStore {
                 hintsUsed: state.hintsUsed,
                 verificationBadge: question.verificationBadge)),
             wasResumed: state.wasResumed)
+    }
+
+    /// `docs/08 § 7`. The learner's verdict on the item itself — the highest authority in
+    /// the verification ladder, and permanent.
+    ///
+    /// Distinct from `dispute()`, which contests the *grade* of one answer. This is about
+    /// whether the question is sound at all, and it is what lets an item start counting
+    /// toward mastery on a setup with no cloud model, where `verify_item` defers forever.
+    ///
+    /// Confirming does **not** retroactively re-score the attempt that prompted it. The
+    /// attempt is already durable and θ was already declined for it, and rewriting history
+    /// on a later judgement would make the learner model depend on when the user happened to
+    /// click. The promotion applies from the next attempt onward.
+    public func confirmItem(isSound: Bool) async {
+        guard let state = live, let loaded = state.current else { return }
+        do {
+            try await items.setVerification(
+                isSound ? .userConfirmed : .rejected, itemID: loaded.id,
+                notes: isSound ? "confirmed by the learner in session"
+                               : "rejected by the learner in session")
+            // A rejected item must not come back. `select` already excludes `rejected`, so
+            // this is the whole of it.
+            logger.info("item \(loaded.id) marked \(isSound ? "user_confirmed" : "rejected")")
+        } catch {
+            lastError = Self.describe(error)
+            return
+        }
+
+        // Redraw without the prompt, so it cannot be answered twice.
+        if case .feedback(let feedback)? = screen?.stage {
+            screen = SessionScreenModel(
+                skillName: state.skillName, progress: progress(state),
+                stage: .feedback(.init(
+                    isCorrect: feedback.isCorrect, score: feedback.score,
+                    correctAnswer: feedback.correctAnswer, explanation: feedback.explanation,
+                    chosenRationale: feedback.chosenRationale, rubric: feedback.rubric,
+                    thetaDelta: feedback.thetaDelta, modelID: feedback.modelID,
+                    verification: nil)),
+                wasResumed: state.wasResumed)
+        }
     }
 
     /// `FR-ITM-08`. Re-grades at a higher tier and replaces the feedback in place.
