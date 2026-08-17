@@ -186,6 +186,66 @@ struct ReviewIntegrationTests {
         #expect(tiny.first?.detail.contains("under a minute") == true)
     }
 
+    // MARK: - Tomorrow
+
+    /// `docs/01 § 5.5`: tomorrow's Today shows reviews scheduled by FSRS, and the counts are
+    /// sane. Built during M5 and never exercised — no card had ever been approved, so the
+    /// whole path from "answered a card today" to "it comes back on the right day" had
+    /// never run end to end.
+    @Test("Reviewing today puts the right cards back on tomorrow's Today")
+    func tomorrowShowsWhatFSRSScheduled() async throws {
+        let h = try await harness(); defer { h.cleanUp() }
+        await h.environment.knowledge.loadAll()
+
+        // Five approved cards, all due now.
+        for (index, conceptID) in h.conceptIDs.enumerated() {
+            try await dueCard(h, conceptID: conceptID, front: "card \(index)")
+        }
+        try await dueCard(h, conceptID: h.conceptIDs[0], front: "card 4")
+
+        await h.environment.review.refreshCounts()
+        #expect(h.environment.review.dueCount == 5)
+
+        // Three remembered comfortably, two failed.
+        //
+        // `easy`, not `good`: a single `good` on a *new* card does not graduate it, it moves
+        // to the second learning step and is due ten minutes later — so a first draft of this
+        // test expected 2 cards tomorrow and correctly got 5. The learning ladder is
+        // 1 min → 10 min → graduate, and `easy` skips it.
+        await h.environment.review.start()
+        var rated = 0
+        for _ in 0..<20 {
+            guard case .asking? = h.environment.review.screen?.stage else { break }
+            h.environment.review.reveal()
+            await h.environment.review.rate(rated < 3 ? .easy : .again)
+            rated += 1
+            h.clock.advance(by: 20)
+        }
+        #expect(rated == 5)
+
+        // Tomorrow.
+        h.clock.advance(by: 86_400)
+        await h.environment.review.refreshCounts()
+        await h.environment.session.loadToday(skills: h.environment.knowledge.skills)
+
+        // The two failures are back; the three graduated ones are not — `easy` schedules them
+        // days out, `again` keeps a card in the learning steps and it returns almost at once.
+        #expect(h.environment.review.dueCount == 2,
+                "tomorrow offered \(h.environment.review.dueCount) cards, expected the 2 failed")
+
+        let suggestion = try #require(
+            h.environment.session.today?.suggestions.first { $0.kind == .review },
+            "Today did not offer review with cards due tomorrow")
+        #expect(suggestion.detail.contains("2 cards"))
+
+        // Sane means bounded: never more than exist, never negative.
+        let forecast = await h.environment.review.forecast(days: 14)
+        #expect(forecast.allSatisfy { $0 >= 0 && $0 <= 5 },
+                "forecast contained an impossible count: \(forecast)")
+        #expect(forecast.reduce(0, +) <= 5,
+                "the fortnight forecast promised more reviews than there are cards")
+    }
+
     // MARK: - The mix
 
     /// The question worth asking before FSRS lands rather than after: `SessionPlanner.Mix`
