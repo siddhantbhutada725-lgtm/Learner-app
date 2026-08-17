@@ -96,6 +96,12 @@ private func jaccard(_ a: Set<String>, _ b: Set<String>) -> Double {
 
 func runItemsEval(root: URL, models: [String], ollamaURL: URL, templateID: String,
                   repeats: Int) async -> Never {
+    // `print` block-buffers when stdout is a file, and this run takes half an hour. Without
+    // this the output arrives only at exit, so a run that has stalled is indistinguishable
+    // from one that is working — which cost an hour of staring at an empty file before it
+    // turned out the job was stuck on a 4,096-token context window.
+    setvbuf(stdout, nil, _IOLBF, 0)
+
     let casesURL = root.appending(path: "Evals/generate_session_items/cases.jsonl")
     guard let raw = try? String(contentsOf: casesURL, encoding: .utf8) else {
         FileHandle.standardError.write(Data("no cases at \(casesURL.path)\n".utf8))

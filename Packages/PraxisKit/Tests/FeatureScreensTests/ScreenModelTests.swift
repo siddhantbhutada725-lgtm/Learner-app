@@ -53,7 +53,12 @@ struct DiagnosticScreenModelTests {
         let asking = DiagnosticScreenModel.asking(
             skillName: "X", probe: probe(), conceptName: "Actors",
             state: engine.start(at: start), engine: engine, now: start)
-        guard case .asking(let question) = asking.phase else { return }
+        // `guard ... else { return }` here, which passed the test without asserting
+        // anything whenever the phase was not `.asking`. A skip that reports success is the
+        // failure mode that hid a broken swift runtime for two milestones.
+        guard case .asking(let question) = asking.phase else {
+            Issue.record("expected .asking, got \(asking.phase)"); return
+        }
         #expect(!question.options.contains { $0.text == "I don't know" })
     }
 

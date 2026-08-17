@@ -248,7 +248,9 @@ struct FreeTextGraderTests {
         ])
         defer { h.cleanUp() }
 
-        await #expect(throws: (any Error).self) {
+        // The specific failure, not any failure: a routing error would satisfy
+        // `(any Error)` just as well and prove nothing about the score being out of range.
+        await #expect(throws: OutputValidator.Failure.self) {
             try await FreeTextGrader(dispatcher: h.dispatcher, prompts: h.prompts)
                 .grade(question: "q", referenceAnswer: nil, rubric: [], answer: "a",
                        context: RoutingContext())
@@ -284,7 +286,7 @@ struct FreeTextGraderTests {
         let h = try await SharedHarness.make(local: [.success(Self.goodGrade)])
         defer { h.cleanUp() }
 
-        await #expect(throws: (any Error).self) {
+        await #expect(throws: RoutingFailure.self) {
             try await FreeTextGrader(dispatcher: h.dispatcher, prompts: h.prompts)
                 .grade(question: "q", referenceAnswer: nil, rubric: [], answer: "a",
                        context: RoutingContext(), escalate: true)
