@@ -1,4 +1,24 @@
-<!-- version: v2 -->
+<!-- version: v2 — MEASURED AND NOT SHIPPED -->
+<!--
+Kept as the record, not as a candidate. Measured against v1 on qwen3:8b, 13 batches
+(Evals/results/2026-08-18-generate_session_items-v2-qwen3-8b.txt):
+
+                     v1              v2
+  distinct openings  37% (33–43)     97% (88–100)    ← the intervention works
+  peak overlap       0.62            0.52
+  parse rate         50%             46%             ← unchanged; not the cost
+  top-up yield       74% (50–100)    14% (0–29)      ← why this is not shipped
+
+The stem menu below buys variety *within* a batch and spends it *across* batches. On a
+top-up the model has already used the seven shapes in the first batch, and is then asked
+both to avoid the previous stems and to draw from a menu it has exhausted — so it restates
+them. Top-ups are how a pool gets deep enough to run a session, so that trade is the wrong
+way round.
+
+A future attempt should give the model a *rule* about not repeating openings rather than a
+*list* to consume. Note also that one batch scored 88% distinct openings with peak content
+overlap of 1.00: v2 can satisfy the letter of the constraint while restating a question.
+-->
 Write practice questions for someone mid-way through learning this.
 
 SKILL        {{skill_name}}

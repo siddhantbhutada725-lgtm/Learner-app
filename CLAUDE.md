@@ -212,6 +212,16 @@ verified against the real kernel, not just diffed.
    Structure has never been the problem, and a grader checking structure would score these
    batches full marks.
 
+   **A prompt revision fixed variety and was still not shipped** — `generate_session_items_v2`
+   is kept unshipped as the record, with its numbers in its own header. Handing the model
+   seven stem shapes took distinct openings from **37% to 97%**. Parse rate was *unaffected*
+   (50% → 46%, noise), which is where I twice predicted the cost would land. The cost was
+   **top-up yield: 74% → 14%**. The menu is exhaustible: on a top-up the model has already
+   spent the seven shapes and is asked both to avoid its previous stems and to draw from a
+   list it has used up, so it restates them. Top-ups are how a pool gets deep enough to run a
+   session, so the trade is the wrong way round. Give the model a *rule* about repeated
+   openings next time, not a *list* to consume.
+
    **The malformed JSON is not a context-window problem either.** That hypothesis predicted
    the parse rate would improve once `num_ctx` was sized properly; it did not, and every
    failure spent 1,300–1,600 output tokens with one at 3,961 — nowhere near any ceiling, and

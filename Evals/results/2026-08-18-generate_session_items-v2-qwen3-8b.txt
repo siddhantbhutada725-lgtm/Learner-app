@@ -1,0 +1,29 @@
+[1mgenerate_session_items[0m — 3 concepts · template generate_session_items_v2 · 3 run(s) each
+
+      transport failure after 421s: timeout
+  ! hash-tables #1: batch unusable
+      unparseable after 103s (5958 chars, 1279 tokens out): notJSON("{\"items\":[{\"kind\":\"mcq\",\"prompt\":\"You need to store key-value pairs and 
+  ! hash-tables #2: batch unusable
+      unparseable after 189s (8715 chars, 1871 tokens out): notJSON("{\"items\":[{\"kind\":\"mcq\",\"prompt\":\"You need to store a large number of un
+  hash-tables #3: 7 items · openings 100% distinct · peak overlap 0.29 · top-up —
+      unparseable after 169s (7442 chars, 1591 tokens out): notJSON("{\"items\":[{\"kind\":\"mcq\",\"prompt\":\"You need to find the first occurrence 
+  ! binary-search #1: batch unusable
+      unparseable after 146s (6782 chars, 1488 tokens out): notJSON("{\"items\":[{\"kind\":\"mcq\",\"prompt\":\"You need to find the first occurrence 
+  ! binary-search #2: batch unusable
+      unparseable after 149s (7030 chars, 1551 tokens out): notJSON("{\"items\":[{\"kind\":\"mcq\",\"prompt\":\"You need to search for a value in a so
+  ! binary-search #3: batch unusable
+  dynamic-programming #1: 7 items · openings 100% distinct · peak overlap 0.45 · top-up 29% new
+      unparseable after 199s (7190 chars, 1505 tokens out): schemaMismatch(["missing key \'prompt\'"])
+  dynamic-programming #2: 7 items · openings 100% distinct · peak overlap 0.33 · top-up 29% new
+  dynamic-programming #3: 8 items · openings 88% distinct · peak overlap 1.00 · top-up 0% new
+
+[1mmodel                    parse  kept  structural  openings  overlap  top-up[0m
+qwen3:8b                   46%  100%        100%       97%     0.52     14%
+  openings ranged 88%–100% across 4 batches
+  failures: 1 transport · 6 unparseable · 0 empty of 13 batches
+  top-up   ranged 0%–29% new across 2 batches
+
+[32m✓ openings 97% distinct — the batch asks different questions[0m
+[33m⚠ top-up only 14% new — `avoid` is not working at this tier[0m
+  Pool depth per concept is bounded by the model's variety, not by effort.
+  Widening a pool means more concepts, not more batches per concept.
