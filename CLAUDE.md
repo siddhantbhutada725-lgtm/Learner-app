@@ -43,6 +43,29 @@ rather than one test.
 **Verified:** 624 tests. Crash harness green at 200 iterations against v006 (256,489 durable
 writes, zero corruption, zero lost writes).
 
+### M5 acceptance: where each criterion actually stands
+
+M5's done-when is *"the MVP acceptance criteria in [PRD § 5](docs/01-prd.md) all pass on real
+usage"*. **Criterion 4 needs `ClassifyMistake` and the `mistake` table, which are M6** — so
+as written, M5 cannot close before M6 ships. That is a roadmap inconsistency, not a gap in
+the work; treat M5's real bar as the other nine.
+
+| # | criterion | state |
+|---|---|---|
+| 1 | skill added, diagnosed < 10 min, DAG you agree with | **needs you** — flow works; graph coverage measured at 15% (`docs/17 § R3`) |
+| 2 | Start launches in < 1 s with items available | **partial** — instant on a warm pool; a cold pool blocks on generation for minutes |
+| 3 | ≥ 15 items in 25 min, 75–90% correct | **planner meets 15** (21 now, pinned by a test); the pool cannot serve them, and accuracy needs you |
+| 4 | wrong answer → mistake record + classification | **M6** |
+| 5 | tomorrow's Today shows FSRS reviews, counts sane | **built, unexercised** — no card has been approved yet |
+| 6 | quit mid-session and restore exactly | **met** — resume tested three ways, crash harness green at 200 iterations |
+| 7 | airplane mode: session from pre-provisioned items | **built, unexercised in real use** |
+| 8 | $0 spend for a week, quota never exhausted first | **met by construction** — the zero-spend gate is in the transport layer ([ADR-021](docs/19-decision-log.md)) |
+| 9 | `⌘Z` undoes every destructive action | **met** — `UndoCoordinator`, 9 tests |
+| 10 | `PRAGMA integrity_check` ok after the crash harness | **met** — verified against the live store |
+
+The two that block everything else are the same two as at the start of M5, and neither is
+code: **no screen has been looked at**, and **no session has been run long enough to judge**.
+
 ### The mastery blocker, found by the first real session — and closed
 
 **A real session recorded six attempts and moved mastery not at all.** `concept_mastery` had
