@@ -201,10 +201,25 @@ verified against the real kernel, not just diffed.
    The default lives on `SessionPlanner` rather than at the call site so `harness plan` and
    the session cannot disagree — setting it in `SessionStore` first made the tool describe a
    different session from the one the app would run.
-7. **Reads are not confined in the sandbox** ([`docs/14 § 7`](docs/14-security.md) records
-   why and what bounds it). Requiring a Homebrew Python instead of the Xcode shim is the
-   likely route if that matters.
-8. **The code editor is a plain `TextEditor`**, not the TextKit 2 bridge `docs/16` asks for.
+7. **`/usr/bin/python3` cannot run under the sandbox — fixed, and it had been latent since
+   M4.** It is not Python: it is a stub that locates the real binary by shelling out to
+   `xcrun`, and xcrun writes a cache into `DARWIN_USER_TEMP_DIR`, which the profile denies
+   because the working directory is the only writable location. So it worked *only while
+   that cache happened to be warm* and returned exit 72 with empty stdout when it was not.
+   Empty stdout compared against expected output is a failed case — so a learner's correct
+   code was marked wrong and generated coding items were rejected for it.
+
+   The binary the shim would have found sits at a fixed path of its own, so `Runtime` now
+   lists it directly and prefers Homebrew or `/usr/local` ahead of both. The shim stays last.
+   `resolvedInterpreterIsSandboxable` asserts the property nobody was checking: the
+   interpreter we resolve can run *inside* the confinement, not merely outside it. Restoring
+   the old ordering fails it.
+
+   Some of what I earlier blamed on CPU load was probably this — the signature is the same
+   empty stdout, and the cache going stale is invisible.
+8. **Reads are not confined in the sandbox** ([`docs/14 § 7`](docs/14-security.md) records
+   why and what bounds it).
+9. **The code editor is a plain `TextEditor`**, not the TextKit 2 bridge `docs/16` asks for.
    Invisible at exercise size, visible on a long file.
 
 ### What M4 taught, and it is the same lesson twice

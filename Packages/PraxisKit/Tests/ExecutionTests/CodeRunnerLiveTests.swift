@@ -42,6 +42,34 @@ struct CodeRunnerLiveTests {
 
     // MARK: - It works at all
 
+    /// The property nobody was asserting: the interpreter we *resolve* is one that can
+    /// actually run inside the confinement we impose.
+    ///
+    /// `/usr/bin/python3` passed every other test in this file for two milestones and could
+    /// not do this. It is a stub that finds the real binary via `xcrun`, and xcrun writes a
+    /// cache into `DARWIN_USER_TEMP_DIR`, which the profile denies — so it worked only while
+    /// that cache was warm, and returned exit 72 with empty stdout when it was not. Empty
+    /// stdout compared against expected output is a *failed test case*, so the learner's
+    /// correct code was marked wrong and generated items were rejected for it.
+    @Test("The resolved interpreter runs under the sandbox, not just outside it",
+          .timeLimit(.minutes(2)))
+    func resolvedInterpreterIsSandboxable() async throws {
+        let runtime = try #require(Runtime.named("python"))
+        let resolved = try #require(runtime.executableURL)
+
+        let result = try await CodeRunner().run(.init(
+            runtime: runtime, source: "print('sandboxed')", stdin: ""))
+
+        #expect(result.succeeded,
+                "resolved \(resolved.path) but it could not run confined: \(result.stderr)")
+        #expect(result.stdout.contains("sandboxed"))
+        // The specific failure signature, named so a regression is recognisable rather than
+        // just red.
+        #expect(!result.stderr.contains("xcrun"),
+                "the interpreter shelled out to xcrun inside the sandbox")
+        #expect(result.exitCode != 72, "exit 72 is the shim failing to locate a real Python")
+    }
+
     @Test("Ordinary code runs and its output comes back", .timeLimit(.minutes(1)))
     func helloWorld() async throws {
         let result = try await run("print('hello from the sandbox')")
