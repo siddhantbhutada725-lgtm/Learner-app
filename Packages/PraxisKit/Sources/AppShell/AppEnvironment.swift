@@ -43,7 +43,8 @@ public final class AppEnvironment {
     /// Why the last scheduled backup failed, if it did. Shown in Diagnostics.
     public private(set) var lastBackupError: String?
 
-    public init(database: AppDatabase, paths: StoragePaths, clock: any Clock = SystemClock()) {
+    public init(database: AppDatabase, paths: StoragePaths, clock: any Clock = SystemClock(),
+                factory: (any ProviderFactory)? = nil) {
         self.database = database
         self.paths = paths
         self.clock = clock
@@ -60,7 +61,8 @@ public final class AppEnvironment {
         self.repository = repository
         self.knowledge = KnowledgeStore(repository: repository)
 
-        let ai = AIStore(database: database, paths: paths, clock: clock)
+        let ai = AIStore(database: database, paths: paths, clock: clock,
+                         factory: factory)
         let diagnostics = DiagnosticRepository(database: database, undo: undo,
                                                events: events, clock: clock)
         let roadmaps = RoadmapRepository(database: database, undo: undo,
@@ -115,12 +117,14 @@ public final class AppEnvironment {
     }
 
     /// A throwaway environment on a temporary database, for previews and tests.
-    public static func temporary() throws -> AppEnvironment {
+    public static func temporary(factory: (any ProviderFactory)? = nil) throws
+        -> AppEnvironment {
         let (database, dir) = try AppDatabase.temporary()
         return AppEnvironment(
             database: database,
             paths: StoragePaths(root: dir),
-            clock: TestClock()
+            clock: TestClock(),
+            factory: factory
         )
     }
 

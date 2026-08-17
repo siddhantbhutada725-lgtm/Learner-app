@@ -29,7 +29,15 @@ public final class AIStore {
     public private(set) var screen: AIModelsScreen?
     public private(set) var localOnlyMode = false
 
-    public init(database: AppDatabase, paths: StoragePaths, clock: any Clock) {
+    /// `factory` exists so tests can script what a model says.
+    ///
+    /// Without it no `AppShellTests` case could cover a model-dependent path at all — the
+    /// dispatcher would build a live provider, find nothing configured, and fail at routing
+    /// before reaching the behaviour under test. That is why the recap's card test had to
+    /// stub the callback rather than exercise generation, and why `dispute()` sending the
+    /// learner's actual answer went unpinned after being fixed.
+    public init(database: AppDatabase, paths: StoragePaths, clock: any Clock,
+                factory: (any ProviderFactory)? = nil) {
         self.database = database
         self.clock = clock
 
@@ -47,7 +55,8 @@ public final class AIStore {
         self.jobs = AIJobQueue(database: database, clock: clock)
         self.dispatcher = ProviderDispatcher(
             router: router, quota: quota, health: health, cache: cache,
-            factory: LiveProviderFactory(), database: database, clock: clock)
+            factory: factory ?? LiveProviderFactory(), database: database,
+            clock: clock)
         self.prompts = PromptRegistry(
             bundledDirectory: Bundle.main.bundleURL
                 .appending(path: "Contents/Resources/prompts/capabilities"),
