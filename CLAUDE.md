@@ -7,9 +7,29 @@ re-litigate them, and don't re-derive rationale that's already written down.
 
 ## Current state
 
-**M5 — Memory/FSRS: started. M4's loop was found unrunnable and repaired first.** See
-[`docs/16-roadmap-and-milestones.md`](docs/16-roadmap-and-milestones.md). Schema for M5 is
-**v006** — the `v004` in `docs/16` is stale.
+**M6 — Mistakes & learner model: domain layer done. M5's code is complete; its acceptance
+is not.** See [`docs/16-roadmap-and-milestones.md`](docs/16-roadmap-and-milestones.md).
+Schema for M6 is **v007** — the `v005` in `docs/16` is stale, the same off-by-two error M5
+had.
+
+M6 shipped so far, all pure `LearningCore`: `MistakeCategory` (the closed `FR-MIS-02`
+taxonomy) · `Mistake`/`MistakePattern` · `TrendDetector` (the `FR-MIS-06` sample guard) ·
+`PatternClusterer` (similarity **and** taxonomy agreement) · `RemediationPolicy` (drill vs
+re-teach) · `LearnerTrait` + `LearnerModelPolicy` (decay, injection budget, 10% exploration).
+27 tests.
+
+**Still to build:** schema `v007` (mistake, mistake_pattern, learner_trait, trait_evidence) ·
+`MistakeRepository` · `ClassifyMistake` + its 200-case eval · S08 Mistakes · S09 Pattern
+Detail · S11 Learner Model.
+
+**Two things the next session needs to know.** `PatternClusterer` takes embeddings as
+vectors and nothing produces them yet — the `embed` capability is in the registry at
+`onDevice` and unimplemented, so clustering has no input until that exists. And
+`classify_mistake` is **already measured as inadequate**: `qwen3:8b` scores 30% against the
+0.80 bar, `llama3.2:1b` 20%, both with 10/10 schema validity (`docs/17 § R7`). Build the
+200-case eval expecting the local tier to fail it; that is the finding, not a surprise.
+
+**M5's code is complete** — every roadmap bullet shipped. Schema for M5 was **v006**.
 
 M5 shipped so far: `FSRS` (FSRS-6, ported from the reference implementation) · `ReviewQueue`
 (daily cap, backlog spread forward with a reserved share for on-schedule cards, leech
