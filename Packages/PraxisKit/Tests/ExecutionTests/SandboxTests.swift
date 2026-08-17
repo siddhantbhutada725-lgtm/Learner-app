@@ -125,6 +125,14 @@ struct RuntimeTests {
         #expect(Runtime.named(" JS ") == .node)
         #expect(Runtime.named("JavaScript") == .node)
         #expect(Runtime.named("Swift") == .swift)
+        // Resolving the name is not the same as being able to run it. Swift is present on
+        // any machine with Xcode and cannot execute under this profile — the driver needs a
+        // module cache outside the per-run working directory, which is the only writable
+        // location. Offering it would give the learner a sandbox error to read as their bug.
+        #expect(Runtime.swift.runsConfined == false)
+        #expect(Runtime.swift.isAvailable == false,
+                "swift is being offered as runnable")
+        #expect(Runtime.python3.runsConfined)
 
         #expect(Runtime.named("ruby") == nil)
         #expect(Runtime.named("c++") == nil)

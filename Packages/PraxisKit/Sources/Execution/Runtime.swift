@@ -54,7 +54,28 @@ public enum Runtime: String, CaseIterable, Sendable {
         }
     }
 
-    public var isAvailable: Bool { executableURL != nil }
+    /// Whether this runtime can execute **inside the confinement**, not merely whether it
+    /// is installed.
+    ///
+    /// Those are different facts and the difference has bitten twice. `swift` is present on
+    /// any machine with Xcode and cannot run under this profile at all: the driver needs to
+    /// write a module cache and spawn a frontend outside the per-run working directory, and
+    /// the working directory is the only writable location. Measured directly — both
+    /// `/usr/bin/swift` and the resolved toolchain binary fail with `permissionDenied`
+    /// against a working-directory-only profile.
+    ///
+    /// Making it work would mean widening the sandbox for a language the item generator does
+    /// not currently produce, which is a security trade `docs/14 § 7` should decide rather
+    /// than something to slip in here.
+    public var runsConfined: Bool {
+        switch self {
+        case .python3, .node: true
+        case .swift: false
+        }
+    }
+
+    /// Installed *and* usable. This is what callers should ask.
+    public var isAvailable: Bool { executableURL != nil && runsConfined }
 
     public var fileExtension: String {
         switch self {

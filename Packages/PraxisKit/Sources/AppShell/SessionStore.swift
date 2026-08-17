@@ -570,7 +570,11 @@ public final class SessionStore {
                              rows: [CodeSegmentModel.TestRow]? = nil,
                              stdout: String = "", stderr: String = "",
                              layers: [String] = []) -> CodeSegmentModel {
-        let available = Runtime.named(loaded.item.language) != nil && CodeRunner.isSupported
+        // `isAvailable`, not merely "the name resolves". Swift resolves and cannot run
+        // confined, so offering a Run button for it would hand the learner a sandbox error
+        // to interpret as their own bug.
+        let available = Runtime.named(loaded.item.language)?.isAvailable == true
+            && CodeRunner.isSupported
         return CodeSegmentModel(
             prompt: loaded.item.prompt,
             language: loaded.item.language ?? "text",

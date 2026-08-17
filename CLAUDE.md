@@ -217,9 +217,20 @@ verified against the real kernel, not just diffed.
 
    Some of what I earlier blamed on CPU load was probably this — the signature is the same
    empty stdout, and the cache going stale is invisible.
-8. **Reads are not confined in the sandbox** ([`docs/14 § 7`](docs/14-security.md) records
+8. **`swift` is installed everywhere and cannot run confined — now says so.** The driver
+   needs a module cache and a frontend process outside the per-run working directory, which
+   is the only writable location; both `/usr/bin/swift` and the resolved toolchain binary
+   fail with `permissionDenied` against the profile. The app was offering it anyway —
+   `Runtime.named("swift")` resolves, so S02c showed a Run button — and the only live test
+   for it *skipped whenever swift was present*, which is every machine with Xcode.
+
+   `Runtime.runsConfined` now separates "installed" from "usable here", `isAvailable` means
+   both, and `CodeRunner` and `SessionStore` gate on it. Making swift actually work would
+   mean widening the sandbox for a language the generator does not produce — a security
+   trade for [`docs/14 § 7`](docs/14-security.md) to decide, not something to slip in.
+9. **Reads are not confined in the sandbox** ([`docs/14 § 7`](docs/14-security.md) records
    why and what bounds it).
-9. **The code editor is a plain `TextEditor`**, not the TextKit 2 bridge `docs/16` asks for.
+10. **The code editor is a plain `TextEditor`**, not the TextKit 2 bridge `docs/16` asks for.
    Invisible at exercise size, visible on a long file.
 
 ### What M4 taught, and it is the same lesson twice

@@ -135,7 +135,11 @@ public actor CodeRunner {
 
     public func run(_ request: Request) async throws -> Result {
         guard Self.isSupported else { throw Failure.sandboxUnavailable }
-        guard let executable = request.runtime.executableURL else {
+        // `isAvailable`, not `executableURL != nil`: a runtime that is installed but cannot
+        // run confined is not one this app can offer, and letting it through means the
+        // learner's correct code fails with a sandbox error that reads as their mistake.
+        guard request.runtime.isAvailable, let executable = request.runtime.executableURL
+        else {
             throw Failure.runtimeNotInstalled(request.runtime)
         }
 
