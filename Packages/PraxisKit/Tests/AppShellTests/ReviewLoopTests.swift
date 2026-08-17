@@ -193,6 +193,67 @@ struct ReviewLoopTests {
         }
     }
 
+    /// `docs/01 § 5.7`: with no network, a session still runs from pre-provisioned items and
+    /// everything can be reviewed.
+    ///
+    /// Met by construction rather than by a feature — no provider is configured in this
+    /// environment at all, which is a stricter condition than airplane mode, since a local
+    /// Ollama would still answer on loopback with the network down. Written out explicitly
+    /// because "covered incidentally by other tests" is a coverage claim that quietly stops
+    /// being true.
+    @Test("With no model reachable at all, sessions and reviews still run")
+    func worksWithNoModelReachable() async throws {
+        let h = try await harness(cards: 3); defer { h.cleanUp() }
+
+        // Nothing configured: `ai.catalogue` is empty, so every capability refuses.
+        #expect(await h.environment.ai.catalogue.models().isEmpty)
+
+        // Reviewing needs no model on any path.
+        await h.environment.review.start()
+        var rated = 0
+        for _ in 0..<10 {
+            guard case .asking? = h.environment.review.screen?.stage else { break }
+            h.environment.review.reveal()
+            await h.environment.review.rate(.good)
+            rated += 1
+        }
+        #expect(rated == 3, "review stalled without a model")
+        #expect(try await reviewCount(h) == 3)
+
+        // And a session runs from items already in the pool. Multiple choice grades locally.
+        try await h.environment.itemRepository.insert((0..<6).map { index in
+            ItemRepository.Draft(
+                item: Item(id: 0, uuid: UUID(), skillID: h.skillID, kind: .mcq,
+                           difficulty: .medium, eloRating: 1100,
+                           prompt: "Offline Q\(index)", verification: .crossModel),
+                options: [ItemOption(sortOrder: 0, body: "right", isCorrect: true),
+                          ItemOption(sortOrder: 1, body: "wrong")],
+                conceptIDs: [h.conceptID])
+        })
+
+        await h.environment.session.start(skillID: h.skillID, minutes: 25, skillName: "DSA")
+        var answered = 0
+        for _ in 0..<40 {
+            guard let stage = h.environment.session.screen?.stage else { break }
+            if case .recap = stage { break }
+            if case .unavailable = stage { break }
+            if case .question(let question) = stage {
+                await h.environment.session.answer(
+                    option: question.options.first { $0.body == "right" }?.id, text: nil)
+                answered += 1
+            } else {
+                await h.environment.session.advance()
+            }
+            h.clock.advance(by: 20)
+        }
+        #expect(answered > 0, "no question was asked with a stocked pool and no model")
+
+        let attempts = try await h.environment.database.read { db in
+            try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM attempt") ?? 0
+        }
+        #expect(attempts == answered, "answers were not recorded offline")
+    }
+
     // MARK: - The generation callback
 
     /// **The wiring assertion.** `CardGenerator` had no production caller when it was

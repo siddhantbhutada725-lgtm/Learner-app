@@ -56,9 +56,9 @@ the work; treat M5's real bar as the other nine.
 | 2 | Start launches in < 1 s with items available | **partial** — instant on a warm pool; a cold pool blocks on generation for minutes |
 | 3 | ≥ 15 items in 25 min, 75–90% correct | **planner meets 15** (21 now, pinned by a test); the pool cannot serve them, and accuracy needs you |
 | 4 | wrong answer → mistake record + classification | **M6** |
-| 5 | tomorrow's Today shows FSRS reviews, counts sane | **built, unexercised** — no card has been approved yet |
+| 5 | tomorrow's Today shows FSRS reviews, counts sane | **met in test** — reviewed today, clock advanced a day, only the failed cards return |
 | 6 | quit mid-session and restore exactly | **met** — resume tested three ways, crash harness green at 200 iterations |
-| 7 | airplane mode: session from pre-provisioned items | **built, unexercised in real use** |
+| 7 | airplane mode: session from pre-provisioned items | **met in test** — asserted with *no provider configured at all*, stricter than airplane mode |
 | 8 | $0 spend for a week, quota never exhausted first | **met by construction** — the zero-spend gate is in the transport layer ([ADR-021](docs/19-decision-log.md)) |
 | 9 | `⌘Z` undoes every destructive action | **met** — `UndoCoordinator`, 9 tests |
 | 10 | `PRAGMA integrity_check` ok after the crash harness | **met** — verified against the live store |
