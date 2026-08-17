@@ -902,11 +902,17 @@ public final class SessionStore {
 
         let masteries = (try? await knowledge.masteries(forSkill: state.skillID)) ?? [:]
 
+        // Only concepts the session actually reached. `plan.concepts` is what was
+        // *intended*, and a thin pool routinely means several of those are skipped — so
+        // keying off `itemsDone > 0` reported every planned concept the moment a single
+        // item was answered, including ones the learner never saw. A recap that lists work
+        // you did not do is worse than one that lists nothing.
+        let reached = (try? await items.conceptIDs(attemptedIn: state.sessionID)) ?? []
         let moved = state.plan.concepts.compactMap { id -> SessionScreenModel.Recap.ConceptDelta? in
             guard let name = state.graph.concepts[id]?.name else { return nil }
             let before = state.masteryBefore[id] ?? 0
             let after = masteries[id]?.score ?? before
-            guard abs(after - before) > 0.01 || state.itemsDone > 0 else { return nil }
+            guard reached.contains(id) || abs(after - before) > 0.01 else { return nil }
             return .init(conceptID: id, name: name, before: before, after: after)
         }
 
@@ -933,8 +939,7 @@ public final class SessionStore {
         // Only concepts that were actually reached: a plan lists what was intended, and
         // making cards for a concept the session skipped would schedule review of material
         // the learner has never met.
-        let touched = Array(Set(state.plan.segments.flatMap(\.items)
-            .prefix(state.itemsDone).map(\.conceptID)))
+        let touched = Array(reached)
         guard !touched.isEmpty, let onSessionCompleted else { return }
 
         // **Not awaited before showing the recap.** Generation is a couple of minutes on a

@@ -279,6 +279,24 @@ public actor ItemRepository {
         }
     }
 
+    /// Concepts the learner actually answered something on, in one session.
+    ///
+    /// Read from `attempt`, not derived from the plan. A plan is an *intention*: items are
+    /// interleaved across concepts and a thin pool means slots get skipped, so "the first N
+    /// planned items" names neither the items answered nor the concepts they belonged to.
+    /// Two callers got that wrong — the recap credited concepts the session never reached,
+    /// and card generation wrote cards for material the learner had not met.
+    public func conceptIDs(attemptedIn sessionID: Int64) async throws -> Set<Int64> {
+        try await database.read { db in
+            Set(try Int64.fetchAll(db, sql: """
+                SELECT DISTINCT ic.concept_id
+                  FROM attempt a
+                  JOIN item_concept ic ON ic.item_id = a.item_id
+                 WHERE a.session_id = ?
+                """, arguments: [sessionID]))
+        }
+    }
+
     /// Items awaiting verification, oldest first. Drives the background verify queue.
     public func needingVerification(skillID: Int64, limit: Int = 20) async throws -> [Item] {
         try await database.read { db in

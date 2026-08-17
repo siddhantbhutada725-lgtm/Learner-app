@@ -167,6 +167,65 @@ struct SessionLoopTests {
         }
     }
 
+    /// The recap reports concepts the session actually reached, not the ones it intended to.
+    ///
+    /// A thin pool routinely means planned concepts get skipped — `select` returns nothing
+    /// and the slot is passed over — so the plan is an intention, not a record. The guard
+    /// keyed off `itemsDone > 0`, which meant answering a single item listed *every* planned
+    /// concept as having moved, including ones the learner never saw. A recap that credits
+    /// work you did not do is worse than one that credits nothing.
+    @Test("The recap does not claim concepts the session never reached")
+    func recapOnlyReportsReachedConcepts() async throws {
+        // Items for one concept only, so the plan wants three and can serve one.
+        let environment = try AppEnvironment.temporary()
+        defer { try? FileManager.default.removeItem(at: environment.paths.root) }
+        let clock = environment.clock as! TestClock
+
+        let domains = try await environment.repository.domains()
+        let skillID = try await environment.repository.createSkill(domainID: domains[0].id,
+                                                                    name: "DSA")
+        var conceptIDs: [Int64] = []
+        for name in ["Arrays", "Sorting", "Hashing"] {
+            conceptIDs.append(try await environment.repository.createConcept(
+                skillID: skillID, name: name, summary: "about \(name)"))
+        }
+        try await environment.itemRepository.insert((0..<6).map { index in
+            ItemRepository.Draft(
+                item: Item(id: 0, uuid: UUID(), skillID: skillID, kind: .mcq,
+                           difficulty: .medium, eloRating: 1100,
+                           prompt: "Q\(index)", verification: .crossModel),
+                options: [ItemOption(sortOrder: 0, body: "right", isCorrect: true),
+                          ItemOption(sortOrder: 1, body: "wrong")],
+                conceptIDs: [conceptIDs[0]])
+        })
+
+        await environment.session.start(skillID: skillID, minutes: 25, skillName: "DSA")
+        for _ in 0..<40 {
+            guard let stage = environment.session.screen?.stage else { break }
+            if case .recap = stage { break }
+            if case .unavailable = stage { break }
+            if case .question(let question) = stage {
+                await environment.session.answer(
+                    option: question.options.first { $0.body == "right" }?.id, text: nil)
+            } else {
+                await environment.session.advance()
+            }
+            clock.advance(by: 20)
+        }
+
+        guard case .recap(let recap)? = environment.session.screen?.stage else {
+            Issue.record("session did not reach a recap"); return
+        }
+        let plan = try #require(environment.session.lastPlan)
+        try #require(plan.concepts.count > 1, "the plan must want more than one concept")
+        #expect(recap.itemsAttempted > 0, "nothing was answered, so this proves nothing")
+
+        // Only the concept that had items can have been reached.
+        let claimed = Set(recap.moved.map(\.conceptID))
+        #expect(claimed.isSubset(of: [conceptIDs[0]]),
+                "the recap claimed concepts with no items in the pool: \(recap.moved.map(\.name))")
+    }
+
     @Test("Answers are durable before the UI advances")
     func attemptsAreDurable() async throws {
         let h = try await harness(); defer { h.cleanUp() }
