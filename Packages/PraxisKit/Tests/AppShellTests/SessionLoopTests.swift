@@ -122,6 +122,51 @@ struct SessionLoopTests {
         #expect(stored == answered)
     }
 
+    /// `FR-SES-05`. Focus is time the learner was actually there.
+    ///
+    /// This was wall-clock until today — `checkpoint()` wrote `now - startedAt`, and
+    /// `SessionPolicy.attention` had no callers at all — so a session left open while
+    /// someone made coffee recorded the coffee as study. The fix went in this morning with
+    /// no test behind it, which is the same omission this codebase has been finding all day.
+    @Test("Time spent away is not counted as focus")
+    func focusExcludesIdleTime() async throws {
+        let h = try await harness(); defer { h.cleanUp() }
+        await h.environment.session.start(skillID: h.skillID, minutes: 25, skillName: "DSA")
+
+        // Two answers, thirty seconds apart: present throughout.
+        await answer(h)
+        h.clock.advance(by: 30)
+        await h.environment.session.advance()
+        await answer(h)
+        h.clock.advance(by: 30)
+        await h.environment.session.advance()
+
+        let working = try await focusSeconds(h)
+        #expect(working > 0, "no focus was credited for a session being worked")
+
+        // Now walk away for an hour, well past the idle threshold, and come back.
+        h.clock.advance(by: 3_600)
+        await answer(h)
+        await h.environment.session.advance()
+
+        let afterBreak = try await focusSeconds(h)
+        #expect(afterBreak < working + 600,
+                """
+                the hour away was counted as focus: \(working)s before, \(afterBreak)s after
+                """)
+        // And elapsed *does* include it — the two numbers mean different things.
+        let elapsed = try await h.environment.database.read { db in
+            try Int.fetchOne(db, sql: "SELECT elapsed_seconds FROM session LIMIT 1") ?? 0
+        }
+        #expect(elapsed > 3_600, "elapsed should be wall-clock, and was \(elapsed)s")
+    }
+
+    private func focusSeconds(_ h: Harness) async throws -> Int {
+        try await h.environment.database.read { db in
+            try Int.fetchOne(db, sql: "SELECT focus_seconds FROM session LIMIT 1") ?? 0
+        }
+    }
+
     @Test("Answers are durable before the UI advances")
     func attemptsAreDurable() async throws {
         let h = try await harness(); defer { h.cleanUp() }

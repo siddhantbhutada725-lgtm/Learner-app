@@ -145,17 +145,23 @@ verified against the real kernel, not just diffed.
    the 75–90% band. One has now happened; see item 4.
 2. **No screen has ever been looked at**, in M3 or M4. Screen capture isn't available in the
    agent session. Every screen model is tested; no pixel is.
-3. **Item variety — measured, and it corrected both earlier claims.**
-   `Tools/run-evals --capability generate_session_items` scores openings, content overlap,
-   and top-up yield, and separates *why* a batch failed. n=5 batches on `qwen3:8b`:
+3. **Item variety — measured at n=12 batches, and it overturned my own conclusion.**
+   `Tools/run-evals --capability generate_session_items --repeat 3` on `qwen3:8b`:
 
-   | | measured |
-   |---|---|
-   | structurally sound | **100%** — 4 options, one key, rationales throughout |
-   | batches that parsed | **60%** (2 of 5 unparseable, **0 transport failures**) |
-   | distinct stem openings | **29–33%** |
-   | peak content overlap in a batch | **0.62–0.67** |
-   | top-up yield on a fresh concept | **100% new** (n=1) |
+   | | measured | range |
+   |---|---|---|
+   | batches that parsed | **50%** | 6 unparseable, **0 transport failures** |
+   | structurally sound | **100%** | — |
+   | distinct stem openings | **37%** | 33–43% |
+   | peak content overlap in a batch | **0.62** | 0.50–0.73 |
+   | top-up yield given `avoid` | **74% new** | 50–100% |
+
+   **The "`avoid` does not work at 8B" claim was wrong, and so was the design conclusion
+   drawn from it.** That came from one top-up on Arrays returning 6-of-7 duplicates, and I
+   wrote down "widening a pool means more concepts, not more batches per concept" on the
+   strength of it. Across three measured top-ups the model returns 50–100% genuinely new
+   questions. Deepening a concept by running more batches *does* work; Arrays was either an
+   unlucky draw or genuinely saturated at eight items.
 
    **Variety is the real defect and it is consistent.** The openings are literally
    *"which of the following is a"* and *"which of the following is an"* — the same stem with
@@ -163,17 +169,11 @@ verified against the real kernel, not just diffed.
    Structure has never been the problem, and a grader checking structure would score these
    batches full marks.
 
-   **The "`avoid` does not work at 8B" claim was wrong.** A top-up on a fresh concept came
-   back 100% new. The 6-of-7 duplicates that produced that claim were on Arrays, which
-   already held seven items — so the honest finding is that a concept *saturates* after
-   roughly one batch, not that `avoid` is ignored. Widening a pool means more concepts;
-   deepening one has a ceiling.
-
    **The malformed JSON is not a context-window problem either.** That hypothesis predicted
-   the parse rate would improve once `num_ctx` was sized properly. It fell to 25% instead,
-   and the eval could not say why because it reported bad JSON and a slow machine as the
-   same `batch unusable`. With the causes separated: 2 unparseable, 0 timeouts. The salvage
-   pass earns its place on the merits.
+   the parse rate would improve once `num_ctx` was sized properly; it did not, and every
+   failure spent 1,300–1,600 output tokens with one at 3,961 — nowhere near any ceiling, and
+   zero transport failures. The model writes broken JSON about half the time. The local
+   salvage in `OutputValidator` plus the repair pass are what make generation usable.
 
 4. **The acceptance run happened, at 4/6 = 67%** — below the 75–90% band, but n=6 is too few
    to read as a verdict, and three of the eight Arrays items test the same array-vs-linked-list

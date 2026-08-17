@@ -1,0 +1,30 @@
+[1mgenerate_session_items[0m — 3 concepts · template generate_session_items · 3 run(s) each
+
+  hash-tables #1: 7 items · openings 43% distinct · peak overlap 0.50 · top-up 71% new
+      openings: what is the worst case time / which of the following is a / which of the following is not
+      unparseable after 113s (6460 chars, 1371 tokens out): notJSON("{\"items\":[{\"kind\":\"mcq\",\"prompt\":\"What is the primary purpose of a hash 
+  ! hash-tables #2: batch unusable
+      unparseable after 125s (6411 chars, 1345 tokens out): notJSON("{\"items\":[{\"kind\":\"mcq\",\"prompt\":\"Which of the following is a common way
+  ! hash-tables #3: batch unusable
+      unparseable after 335s (14337 chars, 3961 tokens out): notJSON("{\"items\":[{\"kind\":\"mcq\",\"prompt\":\"Which of the following is a correct im
+  ! binary-search #1: batch unusable
+      unparseable after 115s (6673 chars, 1413 tokens out): notJSON("{\"items\":[{\"kind\":\"mcq\",\"prompt\":\"Which of the following is a correct us
+  ! binary-search #2: batch unusable
+  binary-search #3: 6 items · openings 33% distinct · peak overlap 0.73 · top-up 100% new
+      openings: which of the following is a / which of the following is an
+      unparseable after 146s (7675 chars, 1490 tokens out): notJSON("{\"items\":[{\"kind\":\"mcq\",\"prompt\":\"Which of the following is a key charac
+  ! dynamic-programming #1: batch unusable
+  dynamic-programming #2: 6 items · openings 33% distinct · peak overlap 0.62 · top-up 50% new
+      openings: which of the following is a / which of the following is an
+      unparseable after 160s (8535 chars, 1630 tokens out): notJSON("{\"items\":[{\"kind\":\"mcq\",\"prompt\":\"Which of the following is a key charac
+  ! dynamic-programming #3: batch unusable
+
+[1mmodel                    parse  kept  structural  openings  overlap  top-up[0m
+qwen3:8b                   50%  100%        100%       37%     0.62     74%
+  openings ranged 33%–43% across 3 batches
+  failures: 0 transport · 6 unparseable · 0 empty of 12 batches
+  top-up   ranged 50%–100% new across 3 batches
+
+[33m⚠ openings only 37% distinct — the batch rephrases one question[0m
+  The prompt's VARIETY section forbids this and is not being followed.
+[32m✓ top-up 74% new — pool depth is bounded by how many batches you run[0m
