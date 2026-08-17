@@ -54,6 +54,31 @@ struct SessionPlannerTests {
         }
     }
 
+    /// `docs/01 § 5.3`, made a test rather than an aspiration: **a 25-minute session must
+    /// offer at least 15 items.**
+    ///
+    /// It offered 14 until the per-item budget was calibrated. Nothing failed, because
+    /// nothing was checking — the criterion lived in a document and the constant lived in
+    /// code, and they disagreed for two milestones.
+    @Test("A 25-minute session plans at least the 15 items the MVP criterion requires")
+    func meetsTheItemCountCriterion() {
+        let plan = planner.plan(input(minutes: 25))
+        #expect(plan.itemCount >= 15,
+                "a 25-minute session planned \(plan.itemCount) items; the criterion is 15")
+    }
+
+    /// The per-item budget is calibrated against measured sessions, so a change to it that
+    /// drifts far from what a person actually takes should be deliberate.
+    @Test("The per-item budget stays near what real sessions measured")
+    func perItemBudgetIsCalibrated() {
+        // Two real sessions: 38.5 s and 34.0 s of focused time per item, feedback included.
+        let measuredMinutes = 38.5 / 60
+        #expect(planner.minutesPerItem >= measuredMinutes,
+                "budget is below what a session actually takes")
+        #expect(planner.minutesPerItem <= measuredMinutes * 2,
+                "budget is more than double the measured pace, which plans short sessions")
+    }
+
     /// The teaching budget and the item budget must describe the same session — the segment
     /// minutes are what the user sees, and the item count is what they actually get.
     @Test("A smaller teaching budget buys more items, and the arithmetic stays consistent")

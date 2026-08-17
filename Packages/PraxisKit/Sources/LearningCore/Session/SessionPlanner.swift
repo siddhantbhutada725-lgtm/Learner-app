@@ -59,8 +59,18 @@ public struct SessionPlanner: Sendable {
     public var mix: Mix
     /// Success rate the difficulty targeting aims at (`docs/17 § W5`).
     public var targetSuccess: Double
-    /// Minutes budgeted per item. Coarse on purpose — the session ends on the clock, not on
-    /// the item count, so this only has to be close enough to size the plan.
+    /// Minutes budgeted per item.
+    ///
+    /// **Calibrated against real sessions, not guessed.** This was 1.5, which is 2.3× what
+    /// was actually measured: two real sessions ran 38.5 s and 34.0 s of *focused* time per
+    /// item, feedback-reading included, and individual answer latencies were 16–26 s. The
+    /// consequence was a 25-minute session planning 14 items and finishing in twelve — and
+    /// 14 is below the ≥ 15 that `docs/01 § 5.3` makes an acceptance criterion.
+    ///
+    /// One minute is still generous against 0.64 measured, and deliberately so: the measured
+    /// sessions were all multiple choice, and the mix this has to cover includes free text —
+    /// where local grading alone is a minute or two — and coding items. **Raise this when
+    /// the generator starts producing those**, or a session full of them will overrun.
     public var minutesPerItem: Double
     /// Below this many concepts, interleaving is pointless (`FR-SES-07`).
     public var interleaveThreshold: Int
@@ -81,7 +91,7 @@ public struct SessionPlanner: Sendable {
     private let rater = EloRater()
 
     public init(mix: Mix = Mix(), targetSuccess: Double = 0.85,
-                minutesPerItem: Double = 1.5, interleaveThreshold: Int = 3,
+                minutesPerItem: Double = 1.0, interleaveThreshold: Int = 3,
                 teachingMinutes: Int = 2) {
         self.mix = mix
         self.targetSuccess = targetSuccess
