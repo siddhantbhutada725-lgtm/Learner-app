@@ -48,9 +48,36 @@ struct ModelScore {
     var schemaFailures = 0
     var latencies: [Int] = []
     var confusions: [(caseID: String, expected: String, got: String)] = []
+    /// Per expected category: how many cases, and how many were labelled correctly.
+    var byCategory: [String: (correct: Int, total: Int)] = [:]
+    /// expected → predicted → count. What the model does *instead* is the whole diagnosis:
+    /// a capability that fails by collapsing six categories into one needs a different
+    /// answer from one that confuses two neighbours.
+    var matrix: [String: [String: Int]] = [:]
 
+    /// Micro accuracy — every case weighted equally.
     var accuracy: Double { total == 0 ? 0 : Double(correct) / Double(total) }
+
+    /// Macro agreement: the mean of the per-category recalls, which is the number
+    /// `docs/09 § 7` sets the 0.80 bar against. It is the honest one for a taxonomy —
+    /// micro accuracy can be carried by whichever category happens to be largest, and a
+    /// model that answers `conceptual` for everything should not score 1/7 of the way to
+    /// a pass by luck of the class balance.
+    var macroAccuracy: Double {
+        guard !byCategory.isEmpty else { return 0 }
+        let recalls = byCategory.values.map { $0.total == 0 ? 0 : Double($0.correct) / Double($0.total) }
+        return recalls.reduce(0, +) / Double(recalls.count)
+    }
+
     var p50Latency: Int { latencies.isEmpty ? 0 : latencies.sorted()[latencies.count / 2] }
+
+    mutating func record(expected: String, got: String, correct isCorrect: Bool) {
+        var bucket = byCategory[expected] ?? (correct: 0, total: 0)
+        bucket.total += 1
+        if isCorrect { bucket.correct += 1 }
+        byCategory[expected] = bucket
+        matrix[expected, default: [:]][got, default: 0] += 1
+    }
 }
 
 // MARK: - Arguments
@@ -136,11 +163,14 @@ for model in models {
             let classification = try validator.decode(Classification.self, from: response.text)
             let got = classification.category.trimmingCharacters(in: .whitespaces).lowercased()
 
-            if got == testCase.expected {
+            let isCorrect = got == testCase.expected
+            score.record(expected: testCase.expected, got: got, correct: isCorrect)
+            if isCorrect {
                 score.correct += 1
-                print("  ✓ \(testCase.id)")
             } else {
                 score.confusions.append((testCase.id, testCase.expected, got))
+                // Only failures are printed. At 200 cases a per-case ✓ buries the signal
+                // under two screens of scrollback.
                 print("  ✗ \(testCase.id): expected \(testCase.expected), got \(got)")
             }
         } catch {
@@ -154,34 +184,75 @@ for model in models {
 
 // MARK: - Report
 
-print("\u{1B}[1mmodel                     accuracy   schema   p50\u{1B}[0m")
+print("\u{1B}[1mmodel                      macro    micro   schema   p50\u{1B}[0m")
 for model in models {
     guard let score = scores[model] else { continue }
     let name = model.padding(toLength: 24, withPad: " ", startingAt: 0)
-    let accuracy = String(format: "%5.0f%%", score.accuracy * 100)
+    let macro = String(format: "%5.0f%%", score.macroAccuracy * 100)
+    let micro = String(format: "%5.0f%%", score.accuracy * 100)
     let schema = "\(score.total - score.schemaFailures)/\(score.total)"
-    print("\(name)  \(accuracy)    \(schema.padding(toLength: 7, withPad: " ", startingAt: 0))  \(score.p50Latency)ms")
+    print("\(name)  \(macro)   \(micro)   \(schema.padding(toLength: 7, withPad: " ", startingAt: 0))  \(score.p50Latency)ms")
+}
+
+// Which categories fail, and what they turn into. Tuning a prompt before reading this is
+// guessing: "30% overall" and "30% overall because six categories collapse into one" are
+// different problems with different answers.
+let taxonomy = ["conceptual", "procedural", "careless", "recall",
+                "time_management", "misread", "overconfidence"]
+
+for model in models {
+    guard let score = scores[model], !score.byCategory.isEmpty else { continue }
+    print("")
+    print("\u{1B}[1m\(model) — recall by category\u{1B}[0m")
+    for category in taxonomy {
+        guard let bucket = score.byCategory[category] else { continue }
+        let recall = bucket.total == 0 ? 0 : Double(bucket.correct) / Double(bucket.total)
+        let bar = String(repeating: "█", count: Int((recall * 20).rounded()))
+            .padding(toLength: 20, withPad: "░", startingAt: 0)
+        let label = category.padding(toLength: 16, withPad: " ", startingAt: 0)
+        print(String(format: "  %@ %@ %3.0f%%  (%d/%d)", label, bar, recall * 100,
+                     bucket.correct, bucket.total))
+    }
+
+    // Where the mass actually goes.
+    print("")
+    print("\u{1B}[1m\(model) — confusion, expected → predicted\u{1B}[0m")
+    let predicted = Array(Set(score.matrix.values.flatMap(\.keys))).sorted()
+    let header = predicted.map { $0.prefix(4).padding(toLength: 5, withPad: " ", startingAt: 0) }
+    print("  " + "".padding(toLength: 16, withPad: " ", startingAt: 0) + header.joined())
+    for category in taxonomy {
+        guard let row = score.matrix[category] else { continue }
+        let cells = predicted.map { key -> String in
+            let count = row[key] ?? 0
+            return (count == 0 ? "·" : "\(count)")
+                .padding(toLength: 5, withPad: " ", startingAt: 0)
+        }
+        print("  " + category.padding(toLength: 16, withPad: " ", startingAt: 0) + cells.joined())
+    }
+
+    // A model that answers the same label everywhere has not learned the taxonomy, it has
+    // learned the prior. Worth naming, because its accuracy looks like partial competence.
+    let allPredictions = score.matrix.values.flatMap { $0.map { ($0.key, $0.value) } }
+    let totals = Dictionary(allPredictions, uniquingKeysWith: +)
+    if let (dominant, count) = totals.max(by: { $0.value < $1.value }),
+       Double(count) / Double(max(score.total, 1)) > 0.5 {
+        print("")
+        print("  \u{1B}[33m⚠ \(count)/\(score.total) of all answers were `\(dominant)` — "
+            + "this is closer to a constant than a classifier\u{1B}[0m")
+    }
 }
 
 // The gate: docs/09 § 7 sets 0.80 macro agreement before a model is trusted for this
 // capability. Below it, classification moves up a tier rather than being believed.
 let threshold = 0.80
-let best = scores.values.map(\.accuracy).max() ?? 0
+let best = scores.values.map(\.macroAccuracy).max() ?? 0
 
 print("")
-if let confusions = scores[models[0]]?.confusions, !confusions.isEmpty {
-    print("confusions (\(models[0])):")
-    for confusion in confusions {
-        print("  \(confusion.expected) → \(confusion.got)   [\(confusion.caseID)]")
-    }
-    print("")
-}
-
 if best >= threshold {
-    print("\u{1B}[32m✓ best \(String(format: "%.0f%%", best * 100)) ≥ \(Int(threshold * 100))% — T1 is trusted for \(capability)\u{1B}[0m")
+    print("\u{1B}[32m✓ best macro \(String(format: "%.0f%%", best * 100)) ≥ \(Int(threshold * 100))% — T1 is trusted for \(capability)\u{1B}[0m")
     exit(0)
 } else {
-    print("\u{1B}[33m⚠ best \(String(format: "%.0f%%", best * 100)) < \(Int(threshold * 100))% — \(capability) should not run at T1 on these models\u{1B}[0m")
+    print("\u{1B}[33m⚠ best macro \(String(format: "%.0f%%", best * 100)) < \(Int(threshold * 100))% — \(capability) should not run at T1 on these models\u{1B}[0m")
     print("  Options: a larger local model, spend free-tier quota on it, or accept the heuristic fallback.")
     // Not a build failure: a weak model is information, not a broken repo.
     exit(0)
