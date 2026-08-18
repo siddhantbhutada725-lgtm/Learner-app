@@ -3,23 +3,31 @@ import SwiftUI
 import Foundation
 import LearningCore
 @testable import FeatureToday
+@testable import FeatureSession
+@testable import FeatureReview
 
 /// Renders screens to PNG so they can be **looked at**.
 ///
-/// Every screen model in this app is tested and no screen has ever been seen — through M3,
+/// Every screen model in this app is tested and no screen had ever been seen — through M3,
 /// M4 and M5. That is not laziness: `screencapture` is denied to the agent session, and a
-/// screenshot of a running app needs a human at the keyboard anyway. The result is that
-/// layout, truncation, contrast and dark-mode legibility have never been checked once.
+/// screenshot of a running app needs a human at the keyboard. The consequence is that
+/// layout, truncation, contrast and dark-mode legibility were never checked once, while the
+/// two blockers on M5's acceptance were both "nobody has looked at it".
 ///
-/// `ImageRenderer` closes that gap without a window, without a running app and without
-/// screen-recording permission: it rasterises a SwiftUI view offscreen through Core
-/// Graphics. The views were already built to take plain model values with defaulted
-/// callbacks, so they render standalone — that design is what makes this possible.
+/// This renders the real views through the real AppKit draw path — `NSHostingView` in an
+/// offscreen window, `cacheDisplay(in:to:)` — with no window server visible to the user, no
+/// running app, and no screen-recording permission.
 ///
-/// **Opt-in, and deliberately outside preflight.** The same reasoning as `M3FlowLiveTests`:
+/// **`ImageRenderer` was tried first and is the wrong tool here.** Measured, not assumed: it
+/// rasterises shapes and text correctly but renders `ScrollView` content as *nothing*, and
+/// every screen in this app wraps its body in one. The first version of this file used it
+/// and produced six plausible 47 KB PNGs that were blank white. The `isUniform` guard below
+/// is what caught that, and it stays for exactly that reason — a renderer that silently
+/// produces an empty bitmap is worse than one that fails.
+///
+/// **Opt-in, and deliberately outside preflight**, for the same reason as `M3FlowLiveTests`:
 /// rasterisation depends on the host's fonts and appearance, and a milestone gate that can
-/// fail because a system font was retuned is a gate that gets switched off. It renders, it
-/// writes files, it asserts only the things that are genuinely invariant.
+/// fail because a system font was retuned is a gate that gets switched off.
 ///
 /// ```bash
 /// PRAXIS_SNAPSHOT=1 swift test --package-path Packages/PraxisKit --filter ScreenSnapshot
@@ -27,20 +35,22 @@ import LearningCore
 ///
 /// Files land in `.snapshots/` at the repository root, or `$PRAXIS_SNAPSHOT_DIR`.
 @MainActor
-@Suite(.enabled(if: ProcessInfo.processInfo.environment["PRAXIS_SNAPSHOT"] == "1"))
+@Suite(.enabled(if: ProcessInfo.processInfo.environment["PRAXIS_SNAPSHOT"] == "1"),
+       .serialized)
 struct ScreenSnapshotTests {
 
-    // MARK: - Fixtures
+    // MARK: - S01 Today
 
     private var week: TodayScreenModel.Week {
         .init(sessionsDone: 4, sessionsTarget: 5, focusedMinutes: 160,
               targetMinutes: 300, dailyMinutes: [45, 0, 30, 25, 60, 0, 0])
     }
 
-    /// A Today screen with everything on it at once — the densest state, which is where
-    /// layout breaks if it is going to.
-    private var loadedToday: TodayScreenModel {
-        TodayScreenModel(
+    @Test("S01 Today — the ready state, everything on screen at once")
+    func todayReady() throws {
+        // The densest state, which is where layout breaks if it is going to: a long skill
+        // name, a two-line rationale, and the full secondary row.
+        let model = TodayScreenModel(
             dateLabel: "Tuesday 18 August",
             state: .ready(.init(
                 skillID: 1, skillName: "Data Structures & Algorithms", minutes: 25,
@@ -55,23 +65,17 @@ struct ScreenSnapshotTests {
                       actionLabel: "Drill", kind: .drill),
             ],
             week: week)
+        try snapshot(TodayView(model: model), name: "S01-today-ready")
     }
 
-    // MARK: - Tests
-
-    @Test("Today renders, light and dark")
-    func today() throws {
-        try snapshot(TodayView(model: loadedToday), name: "S01-today-ready", size: .window)
-    }
-
-    @Test("Today's first run renders")
+    @Test("S01 Today — first run offers exactly one action")
     func todayFirstRun() throws {
         try snapshot(TodayView(model: TodayScreenModel(dateLabel: "Tuesday 18 August",
                                                        state: .firstRun, week: week)),
-                     name: "S01-today-first-run", size: .window)
+                     name: "S01-today-first-run")
     }
 
-    @Test("Today with a degradation banner and a resumable session renders")
+    @Test("S01 Today — a resumable session under a degradation banner")
     func todayResumable() throws {
         let model = TodayScreenModel(
             dateLabel: "Tuesday 18 August",
@@ -81,61 +85,181 @@ struct ScreenSnapshotTests {
             week: week,
             banner: "No model is configured, so new questions can't be written. "
                   + "Sessions still run from what's already here.")
-        try snapshot(TodayView(model: model), name: "S01-today-resumable", size: .window)
+        try snapshot(TodayView(model: model), name: "S01-today-resumable")
+    }
+
+    // MARK: - S02 Session
+
+    private var sessionProgress: SessionScreenModel.Progress {
+        .init(itemsDone: 7, itemsTotal: 21, elapsed: 9 * 60, plannedMinutes: 25)
+    }
+
+    private func session(_ stage: SessionScreenModel.Stage) -> SessionScreenModel {
+        SessionScreenModel(skillName: "Data Structures & Algorithms",
+                           progress: sessionProgress, stage: stage)
+    }
+
+    @Test("S02 Session — an MCQ with four options")
+    func sessionQuestion() throws {
+        let question = SessionScreenModel.Question(
+            itemID: 42, conceptName: "Hash Tables",
+            prompt: "You need to store 10 million key-value pairs and look them up by key. "
+                  + "Lookups vastly outnumber insertions. Which approach and why?",
+            kind: .mcq,
+            options: [
+                .init(id: 0, body: "A hash table with open addressing and a load factor "
+                                 + "kept below 0.7"),
+                .init(id: 1, body: "A balanced binary search tree, for guaranteed O(log n)"),
+                .init(id: 2, body: "A sorted array with binary search"),
+                .init(id: 3, body: "A linked list, since insertion is O(1)"),
+            ],
+            verificationBadge: "unverified")
+        try snapshot(SessionView(model: session(.question(question)),
+                                 onAnswer: { _, _ in }, onAdvance: {}, onHint: {},
+                                 onAdapt: { _ in }, onDispute: {}, onExit: {}),
+                     name: "S02-session-question")
+    }
+
+    @Test("S02 Session — feedback on a wrong answer, with the fairness prompt")
+    func sessionFeedback() throws {
+        let feedback = SessionScreenModel.Feedback(
+            isCorrect: false,
+            // MCQs grade locally and instantly, so `score` is always present by the time
+            // feedback is on screen. Leaving it nil renders "Grading…" forever, which is
+            // only ever a free-text state.
+            score: 0,
+            correctAnswer: "A hash table with open addressing and a load factor kept below 0.7",
+            explanation: "Hash tables give average O(1) lookup, which is what dominates here "
+                       + "— you are reading far more than you are writing. The load factor "
+                       + "is the lever: above about 0.7 probe sequences lengthen sharply and "
+                       + "the average case starts drifting toward the linear worst case.",
+            chosenRationale: "A balanced tree guarantees O(log n), which feels safer than an "
+                           + "average — but a guarantee on the wrong quantity is not worth "
+                           + "paying for on every one of 10 million lookups.",
+            thetaDelta: -18,
+            verification: .init())
+        try snapshot(SessionView(model: session(.feedback(feedback)),
+                                 onAnswer: { _, _ in }, onAdvance: {}, onHint: {},
+                                 onAdapt: { _ in }, onDispute: {}, onExit: {}),
+                     name: "S02-session-feedback")
+    }
+
+    @Test("S02 Session — the recap, with cards still being written")
+    func sessionRecap() throws {
+        let recap = SessionScreenModel.Recap(
+            focusedMinutes: 24, itemsAttempted: 14, itemsCorrect: 11,
+            thetaBefore: 1180, thetaAfter: 1214,
+            moved: [
+                .init(conceptID: 1, name: "Hash Tables", before: 31, after: 48),
+                .init(conceptID: 2, name: "Binary Search", before: 52, after: 57),
+                .init(conceptID: 3, name: "Dynamic Programming", before: 18, after: 22),
+            ],
+            mistakeWorthRemembering: "Twice you picked the option with the better worst case "
+                                   + "when the question asked about the average.",
+            nextAction: "12 reviews come due tomorrow",
+            cards: [
+                .init(id: 1, front: "What load factor should an open-addressed hash table "
+                                  + "stay below?", back: "About 0.7"),
+                .init(id: 2, front: "Average lookup cost of a hash table?", back: "O(1)"),
+            ],
+            isGeneratingCards: true)
+        try snapshot(SessionView(model: session(.recap(recap)),
+                                 onAnswer: { _, _ in }, onAdvance: {}, onHint: {},
+                                 onAdapt: { _ in }, onDispute: {}, onExit: {}),
+                     name: "S02-session-recap")
+    }
+
+    // MARK: - S07 Review
+
+    @Test("S07 Review — a card with the answer hidden")
+    func reviewAsking() throws {
+        let card = ReviewScreenModel.Card(
+            id: 3, front: "What load factor should an open-addressed hash table stay below?",
+            back: "About 0.7 — beyond it, probe sequences lengthen sharply.",
+            breadcrumb: "Data Structures & Algorithms › Hash Tables",
+            seenLabel: "seen 4×", lastSeenLabel: "last 12d ago",
+            ratings: [
+                .init(rating: .again, label: "Again", interval: "<1m", shortcut: 1),
+                .init(rating: .hard,  label: "Hard",  interval: "2d",  shortcut: 2),
+                .init(rating: .good,  label: "Good",  interval: "6d",  shortcut: 3),
+                .init(rating: .easy,  label: "Easy",  interval: "14d", shortcut: 4),
+            ])
+        let model = ReviewScreenModel(stage: .asking(card),
+                                      progress: .init(done: 5, total: 12, elapsed: 4 * 60),
+                                      backlog: .init(due: 40, showing: 12, spreadOverDays: 4),
+                                      leechCount: 1)
+        try snapshot(ReviewView(model: model, onReveal: {}, onRate: { _ in }, onExit: {}),
+                     name: "S07-review-asking")
     }
 
     // MARK: - Rendering
 
-    private enum Size {
-        /// The default content area of the app's window, minus the sidebar.
-        case window
-        var cgSize: CGSize {
-            switch self {
-            case .window: CGSize(width: 900, height: 700)
-            }
-        }
-    }
+    /// The app's content area beside the sidebar.
+    private static let size = CGSize(width: 900, height: 700)
 
     /// Renders `view` in both appearances and writes two PNGs.
     ///
     /// Asserts only what cannot vary with the host: that a bitmap of the requested size was
-    /// produced at all, and that it is not a single flat colour. A uniform image is the
-    /// signature of a view that failed to lay out — it is the one failure that would
-    /// otherwise write a plausible-looking file and be believed.
-    private func snapshot(_ view: some View, name: String, size: Size) throws {
+    /// produced, and that it is not a single flat colour. A uniform image is the signature
+    /// of a view that failed to lay out — the one failure that would otherwise write a
+    /// plausible-looking file and be believed. It has already caught one.
+    private func snapshot(_ view: some View, name: String) throws {
         for scheme in [ColorScheme.light, .dark] {
-            let renderer = ImageRenderer(
-                content: view
-                    .frame(width: size.cgSize.width, height: size.cgSize.height)
-                    .environment(\.colorScheme, scheme))
-            renderer.scale = 2
-
             let suffix = scheme == .light ? "light" : "dark"
-            guard let image = renderer.cgImage else {
-                Issue.record("ImageRenderer produced no image for \(name)-\(suffix)")
+            let appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
+
+            let host = NSHostingView(rootView: AnyView(
+                view.environment(\.colorScheme, scheme)))
+            host.frame = CGRect(origin: .zero, size: Self.size)
+            host.appearance = appearance
+
+            // Offscreen, and never ordered front: nothing appears on the user's display.
+            let window = NSWindow(
+                contentRect: CGRect(origin: CGPoint(x: -30_000, y: -30_000), size: Self.size),
+                styleMask: [.borderless], backing: .buffered, defer: false)
+            window.appearance = appearance
+            window.contentView = host
+            window.layoutIfNeeded()
+            host.layoutSubtreeIfNeeded()
+
+            guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
+                Issue.record("no bitmap representation for \(name)-\(suffix)")
                 return
             }
+            host.cacheDisplay(in: host.bounds, to: rep)
 
-            #expect(image.width == Int(size.cgSize.width * 2))
-            #expect(image.height == Int(size.cgSize.height * 2))
-            #expect(!Self.isUniform(image),
+            // The backing store is the window's scale, so 2× on a Retina host. Assert the
+            // aspect the view was asked for rather than a pixel count that depends on the
+            // display the tests happen to run on.
+            #expect(rep.pixelsWide > 0 && rep.pixelsHigh > 0)
+            #expect(rep.pixelsWide * Int(Self.size.height)
+                    == rep.pixelsHigh * Int(Self.size.width))
+            #expect(!Self.isUniform(rep),
                     "\(name)-\(suffix) rendered a flat image — the view did not lay out")
 
-            try Self.write(image, to: Self.directory.appending(path: "\(name)-\(suffix).png"))
+            guard let data = rep.representation(using: .png, properties: [:]) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            try data.write(to: Self.directory.appending(path: "\(name)-\(suffix).png"))
         }
     }
 
-    /// True when every sampled pixel is identical — a view that rendered nothing.
-    private static func isUniform(_ image: CGImage) -> Bool {
-        guard let data = image.dataProvider?.data,
-              let bytes = CFDataGetBytePtr(data) else { return true }
-        let count = CFDataGetLength(data)
-        guard count > 4 else { return true }
+    /// True when every pixel is identical — a view that rendered nothing.
+    ///
+    /// Compares **every channel including alpha**. Comparing only RGB is not a shortcut, it
+    /// is wrong: black text on a transparent ground premultiplies to (0,0,0), exactly the
+    /// value of the transparent background it sits on, so an RGB-only check reports rendered
+    /// text as blank. That bug is why the first version of this suite reported every screen
+    /// as flat, including the ones that had rendered correctly.
+    private static func isUniform(_ rep: NSBitmapImageRep) -> Bool {
+        guard let bytes = rep.bitmapData else { return true }
+        let spp = rep.samplesPerPixel
+        let count = rep.bytesPerRow * rep.pixelsHigh
+        guard count > spp else { return true }
 
-        let stride = max(4, (count / 4096) & ~3)   // sample ~4k pixels, stay 4-byte aligned
-        let first = (bytes[0], bytes[1], bytes[2])
-        for offset in Swift.stride(from: 0, to: count - 3, by: stride) {
-            if (bytes[offset], bytes[offset + 1], bytes[offset + 2]) != first { return false }
+        let first = (0..<spp).map { bytes[$0] }
+        for offset in stride(from: 0, to: count - spp, by: spp) {
+            if (0..<spp).map({ bytes[offset + $0] }) != first { return false }
         }
         return true
     }
@@ -147,25 +271,16 @@ struct ScreenSnapshotTests {
         return url
     }
 
-    /// Walks up from this file to the repository root. `Bundle.main` under a test runner is
-    /// the runner, not the app — the same trap `VerificationJobTests` documents.
+    /// Walks up from this file to the repository root, identified by `CLAUDE.md` — not by
+    /// `Package.swift`, which would stop at `Packages/PraxisKit`. `Bundle.main` under a test
+    /// runner is the runner, not the app; the same trap `VerificationJobTests` documents.
     private static var repositoryRoot: URL {
         var url = URL(filePath: #filePath)
         while url.pathComponents.count > 1 {
             url.deleteLastPathComponent()
-            if FileManager.default.fileExists(atPath: url.appending(path: "Package.swift").path())
-                || FileManager.default.fileExists(atPath: url.appending(path: "CLAUDE.md").path()) {
-                return url
-            }
+            if FileManager.default.fileExists(
+                atPath: url.appending(path: "CLAUDE.md").path()) { return url }
         }
         return URL(filePath: FileManager.default.currentDirectoryPath)
-    }
-
-    private static func write(_ image: CGImage, to url: URL) throws {
-        let rep = NSBitmapImageRep(cgImage: image)
-        guard let data = rep.representation(using: .png, properties: [:]) else {
-            throw CocoaError(.fileWriteUnknown)
-        }
-        try data.write(to: url)
     }
 }

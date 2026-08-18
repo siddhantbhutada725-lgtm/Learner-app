@@ -656,11 +656,18 @@ public final class SessionStore {
         state.lastAnswerText = text
         live = state
 
+        var chosenRationale: String?
+
         if loaded.item.kind.isMultipleChoice {
             // Objective grading is local and instant. No model, no latency, no cost.
-            isCorrect = loaded.options.first { $0.sortOrder == option }?.isCorrect ?? false
+            let chosen = loaded.options.first { $0.sortOrder == option }
+            isCorrect = chosen?.isCorrect ?? false
             score = isCorrect ? 1 : 0
             method = .exact
+            // Only on a wrong pick. The rationale is written as *why someone picks this*,
+            // and S02 renders it as the trap they fell into — which is teaching after a
+            // wrong answer and a non-sequitur after a right one.
+            chosenRationale = isCorrect ? nil : chosen?.rationale
         } else {
             method = .rubricAI
             do {
@@ -696,7 +703,8 @@ public final class SessionStore {
         // recomputing the timestamp inside `recordGrade` would record that as time the
         // learner spent thinking. The same field is FSRS's `review.duration_ms` in M5.
         await recordGrade(score: score, isCorrect: isCorrect, method: method,
-                          text: text, grade: grade, submittedAt: now)
+                          text: text, grade: grade, submittedAt: now,
+                          chosenRationale: chosenRationale)
     }
 
     /// The one path every graded answer takes, whatever produced the score.
@@ -706,7 +714,8 @@ public final class SessionStore {
     /// this for code would be a second place for the ordering to drift.
     private func recordGrade(score: Double, isCorrect: Bool, method: GradingMethod,
                              text: String?, grade: FreeTextGrader.Grade?,
-                             submittedAt: Date? = nil) async {
+                             submittedAt: Date? = nil,
+                             chosenRationale: String? = nil) async {
         guard var state = live, let loaded = state.current else { return }
         let now = submittedAt ?? clock.now
         let latency = Int(now.timeIntervalSince(state.shownAt) * 1000)
@@ -766,7 +775,7 @@ public final class SessionStore {
                 correctAnswer: loaded.options.first(where: \.isCorrect)?.body
                     ?? loaded.item.answer,
                 explanation: loaded.item.explanation ?? grade?.feedback,
-                chosenRationale: nil,
+                chosenRationale: chosenRationale,
                 rubric: (grade?.criteria ?? []).map {
                     .init(name: $0.name, met: $0.met, note: $0.note)
                 },

@@ -246,6 +246,45 @@ struct SessionLoopTests {
         #expect(count == 1)
     }
 
+    /// The distractor rationale is generated, stored, loaded, and has a view that renders
+    /// it — and `SessionStore` passed `chosenRationale: nil`, so it was never once shown.
+    ///
+    /// Found by rendering S02 and looking at it. The prompt calls this line the place
+    /// "where most of the teaching in a practice question actually happens", the schema has
+    /// carried it since `v005`, and nothing asserted it reached the screen. The M4 lesson a
+    /// fourth time: computed, persisted, never consumed.
+    @Test("A wrong answer is told why the option it picked was tempting")
+    func wrongAnswerShowsTheDistractorRationale() async throws {
+        let h = try await harness(); defer { h.cleanUp() }
+        await h.environment.session.start(skillID: h.skillID, minutes: 25, skillName: "DSA")
+        while case .learn? = h.environment.session.screen?.stage {
+            await h.environment.session.advance()
+        }
+        await answer(h, correct: false)
+
+        guard case .feedback(let feedback)? = h.environment.session.screen?.stage else {
+            Issue.record("expected feedback"); return
+        }
+        #expect(feedback.chosenRationale == "a tempting mistake")
+    }
+
+    @Test("A correct answer is not handed a distractor's rationale")
+    func correctAnswerHasNoDistractorRationale() async throws {
+        let h = try await harness(); defer { h.cleanUp() }
+        await h.environment.session.start(skillID: h.skillID, minutes: 25, skillName: "DSA")
+        while case .learn? = h.environment.session.screen?.stage {
+            await h.environment.session.advance()
+        }
+        await answer(h, correct: true)
+
+        guard case .feedback(let feedback)? = h.environment.session.screen?.stage else {
+            Issue.record("expected feedback"); return
+        }
+        // The line reads "why someone picks this". After a right answer it is a
+        // non-sequitur, and S02 styles it as the trap you fell into.
+        #expect(feedback.chosenRationale == nil)
+    }
+
     @Test("Correct answers raise θ and move the concept's mastery")
     func masteryMoves() async throws {
         let h = try await harness(); defer { h.cleanUp() }
