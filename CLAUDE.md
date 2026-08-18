@@ -7,8 +7,8 @@ re-litigate them, and don't re-derive rationale that's already written down.
 
 ## Current state
 
-**M6 — Mistakes & learner model: domain layer done. M5's code is complete; its acceptance
-is not.** See [`docs/16-roadmap-and-milestones.md`](docs/16-roadmap-and-milestones.md).
+**M6 — Mistakes & learner model: domain and persistence done. M5's code is complete; its
+acceptance is not.** See [`docs/16-roadmap-and-milestones.md`](docs/16-roadmap-and-milestones.md).
 Schema for M6 is **v007** — the `v005` in `docs/16` is stale, the same off-by-two error M5
 had.
 
@@ -18,16 +18,59 @@ taxonomy) · `Mistake`/`MistakePattern` · `TrendDetector` (the `FR-MIS-06` samp
 re-teach) · `LearnerTrait` + `LearnerModelPolicy` (decay, injection budget, 10% exploration).
 27 tests.
 
-**Still to build:** schema `v007` (mistake, mistake_pattern, learner_trait, trait_evidence) ·
-`MistakeRepository` · `ClassifyMistake` + its 200-case eval · S08 Mistakes · S09 Pattern
-Detail · S11 Learner Model.
+Also shipped: schema **`v007`** (mistake, mistake_pattern, learner_trait, trait_evidence)
+and `MistakeRepository`. 20 tests, four of them mutation-verified.
 
-**Two things the next session needs to know.** `PatternClusterer` takes embeddings as
-vectors and nothing produces them yet — the `embed` capability is in the registry at
-`onDevice` and unimplemented, so clustering has no input until that exists. And
-`classify_mistake` is **already measured as inadequate**: `qwen3:8b` scores 30% against the
+**Still to build:** the lexical vectoriser ADR-024 calls for · `ClassifyMistake` + its
+200-case eval · S08 Mistakes · S09 Pattern Detail · S11 Learner Model.
+
+**Two rules in `MistakeRepository` are not in the schema, because SQLite cannot express
+either.** `FR-MIS-08` (a learner's recategorisation is sticky) needs the row's current
+state; `FR-LMD-02` (no unsourced beliefs) only holds at end-of-transaction, and `docs/04
+§4.8` claiming a trigger enforces it is wrong — an `AFTER INSERT` trigger on `learner_trait`
+fires before any evidence row can reference the trait's own id, so it would reject every
+insert. `upsertTrait` takes evidence as a non-optional argument instead, and the test
+asserts over the *table* so a second writer is caught too.
+
+**Clustering is settled and the vectoriser is not built ([ADR-024](docs/19-decision-log.md)).**
+`NLEmbedding` is on-device and free and **cannot be used at the configured threshold**:
+measured, it puts two phrasings of the same misunderstanding at 0.559 and an unrelated
+mistake at 0.441, both far below `PatternClusterer`'s 0.82. Wiring it in yields zero patterns
+and no error. Ollama's `/api/embed` needs a model that is not pulled. So clustering runs on
+lexical similarity plus the taxonomy conjunction — and **when a real embedding arrives, the
+0.82 threshold must be re-measured against its distribution, never inherited.**
+
+**`classify_mistake` is already measured as inadequate**: `qwen3:8b` scores 30% against the
 0.80 bar, `llama3.2:1b` 20%, both with 10/10 schema validity (`docs/17 § R7`). Build the
 200-case eval expecting the local tier to fail it; that is the finding, not a surprise.
+
+### Screens can be looked at now, and the first look found a bug
+
+`PRAXIS_SNAPSHOT=1 swift test --package-path Packages/PraxisKit --filter ScreenSnapshot`
+renders S01, S02 and S07 to `.snapshots/` in both appearances, through the real AppKit draw
+path — no window server, no running app, no screen-recording permission. **This is the first
+time any screen in this project has been seen.**
+
+**Use `NSHostingView`, not `ImageRenderer`.** Measured: `ImageRenderer` rasterises shapes and
+text correctly and renders `ScrollView` content as *nothing*, and every screen here wraps its
+body in one. The first version produced six plausible 47 KB PNGs that were blank white. The
+`isUniform` guard caught it and compares **every channel including alpha** — black text on a
+transparent ground premultiplies to (0,0,0), the same value as the ground, so an RGB-only
+check calls rendered text blank.
+
+What it found immediately: **the distractor rationale was generated, stored, loaded, given a
+view, and never shown** — `SessionStore` passed `chosenRationale: nil`. The prompt calls that
+line the place where most of the teaching in a practice question happens. Fixed, shown only
+on a wrong pick, mutation-tested. The M4 lesson a fourth time.
+
+Still unlooked-at: S03, S04, S05, S15, S19, S14, S17 — add fixtures to
+`ScreenSnapshotTests` and they render.
+
+**A design note from the first look, not yet acted on:** on S01 the primary action ("Start",
+a grey pill) is visually *weaker* than the secondary ones ("Review"/"Drill", accent blue),
+which inverts the one-obvious-action principle the screen is built around. The skill name
+also never appears on the card — with more than one skill you cannot tell what you are about
+to study.
 
 **M5's code is complete** — every roadmap bullet shipped. Schema for M5 was **v006**.
 

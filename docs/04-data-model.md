@@ -593,8 +593,14 @@ CREATE TABLE trait_evidence (
 CREATE INDEX idx_evidence_trait ON trait_evidence(trait_id, at DESC);
 ```
 
-> **FR-LMD-02 is enforced by a trigger:** inserting a `learner_trait` without at least one
-> `trait_evidence` row within the same transaction fails. No unsourced beliefs.
+> **FR-LMD-02 is enforced in `MistakeRepository`, not by a trigger.** The rule is "a trait
+> has at least one `trait_evidence` row by the end of the transaction", and SQLite has no
+> deferred triggers: an `AFTER INSERT` trigger on `learner_trait` fires before any evidence
+> row can reference the trait's own id, so the only trigger writable here would reject every
+> insert including the correct ones. `upsertTrait(_:evidence:)` takes the evidence as a
+> non-optional argument and writes both in one transaction; there is no trait-only insert to
+> call. `MistakeRepositoryTests` asserts the invariant over the table rather than the API, so
+> a second writer is caught too. No unsourced beliefs.
 
 ### 4.9 Knowledge base
 
