@@ -703,6 +703,62 @@ one — see `RoadmapGenerator.Source.modelRejected`.
 (`roadmap.generated_by` is `NULL` for the algorithmic path) and shown on S15, because "a
 model ordered this" and "arithmetic ordered this" deserve different scrutiny from the user.
 
+## ADR-024: Mistake clustering runs on lexical similarity plus taxonomy, not embeddings
+
+**Context.** `PatternClusterer` (`FR-MIS-04`) takes each mistake as a vector and requires
+**both** cosine similarity above 0.82 **and** taxonomy agreement. Nothing produces the
+vectors. The `embed` capability sits in the registry at `onDevice` and is unimplemented, so
+clustering has had no input since the day it was written.
+
+**Two on-device options were measured rather than assumed, and both fail today.**
+
+`NLEmbedding.sentenceEmbedding(for: .english)` is available on this machine, needs no
+download and costs nothing — the exact shape `onDevice` describes. Its 512-dimension vectors
+separate mistakes far too weakly to use:
+
+| | cosine |
+|---|---|
+| two ways of saying the same misunderstanding | **0.559** |
+| an unrelated mistake about the same topic | **0.441** |
+
+Both sit far below the 0.82 threshold, so wiring it in would produce **zero patterns and no
+error** — the worst available outcome, and one that looks like "you have no recurring
+mistakes" rather than like a bug. The usable separation is 0.12, which is thin enough that
+recalibrating the threshold would be fitting it to three sentences.
+
+Ollama's embedding endpoint is the other route and is not reachable either: no embedding
+model is pulled, and the server answers `/api/embed` with *"This server does not support
+embeddings"*. It needs a deliberate setup step — a model download and a server flag — which
+is a requirement to state, not something to depend on silently.
+
+**Decision.** Cluster on **lexical similarity plus the taxonomy conjunction**, and keep
+`PatternClusterer` exactly as it is. It consumes `[Double]` and compares by cosine; it does
+not care what produced the vector. A deterministic token/character n-gram vectoriser is a
+drop-in that keeps `LearningCore` pure and deterministic, needs no model, and works on the
+short summaries these actually are — where near-duplicate mistakes share most of their
+tokens and score high.
+
+The taxonomy conjunction is what makes this defensible rather than a downgrade. The failure
+the clusterer's own comment worries about — merging *"misread the question about binary
+search"* with *"misunderstood binary search"*, which share almost every word and are opposite
+problems — is caught by the category having to match, not by the embedding being clever.
+Lexical similarity is weaker than a good sentence embedding at recognising paraphrase; it is
+not weaker at the thing that would produce a *wrong* pattern.
+
+**Consequences.** Patterns will under-merge: two mistakes describing the same
+misunderstanding in different words stay separate. That is the failure this design already
+prefers — "a pattern that merges two unrelated errors is worse than two patterns that should
+have merged: the first tells you something false about yourself, the second just tells you
+less than it could."
+
+`embedding_id` and `centroid_id` are in `v007` and stay NULL, so switching to real embeddings
+later is a call-site change and a re-cluster, not a migration. When it happens, the threshold
+must be re-measured against that embedding's distribution rather than inherited — 0.82 was
+chosen for embeddings that separate paraphrase sharply, and this ADR exists because it was
+nearly inherited by something that does not.
+
+---
+
 ---
 
 **The three that matter most:** ADR-015 (pedagogy in code) defines what the app *is*.

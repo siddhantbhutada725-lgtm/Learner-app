@@ -9,7 +9,7 @@ import GRDB
 public enum AppMigrator {
 
     /// Bump when adding a migration. Recorded in every backup so a restore knows what it holds.
-    public static let currentSchemaVersion = 6
+    public static let currentSchemaVersion = 7
 
     public static var current: DatabaseMigrator {
         var migrator = DatabaseMigrator()
@@ -25,6 +25,7 @@ public enum AppMigrator {
         V004Planning.register(in: &migrator)
         V005Session.register(in: &migrator)
         V006Memory.register(in: &migrator)
+        V007Mistakes.register(in: &migrator)
 
         return migrator
     }

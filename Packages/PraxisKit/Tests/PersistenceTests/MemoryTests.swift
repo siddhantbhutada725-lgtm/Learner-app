@@ -18,7 +18,9 @@ struct V006MigrationTests {
         }
         #expect(tables.contains("card"))
         #expect(tables.contains("review"))
-        #expect(AppMigrator.currentSchemaVersion == 6)
+        // Deliberately not asserting `currentSchemaVersion` here. This test is about what
+        // v006 adds, and pinning the *global* version in every migration's suite means each
+        // new migration breaks all the older ones. The newest migration's test owns it.
     }
 
     /// `NFR-REL-05`. A real v005 database with real rows in it, migrated forward.
