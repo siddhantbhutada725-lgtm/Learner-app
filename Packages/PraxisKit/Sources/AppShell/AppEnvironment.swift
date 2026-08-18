@@ -107,7 +107,10 @@ public final class AppEnvironment {
         self.classification = classification
         self.mistakes = MistakeStore(mistakes: mistakeRepository,
                                      knowledge: repository, clock: clock)
-        self.learnerModel = LearnerModelStore(mistakes: mistakeRepository, clock: clock)
+        let learnerModel = LearnerModelStore(mistakes: mistakeRepository,
+                                             sessions: sessionRepository,
+                                             clock: clock)
+        self.learnerModel = learnerModel
         // The one production caller of mistake classification (`FR-MIS-01`). Queued after a
         // wrong answer is durable and worked in the background — never in the answer path,
         // where a 6.6 s p50 would sit between the answer and its explanation.
@@ -122,8 +125,12 @@ public final class AppEnvironment {
         self.review = review
         // The one production caller of card generation. Without this the whole `FR-SRS-06`
         // path is code nothing runs, which is how M4 shipped a generator twice.
-        self.session.onSessionCompleted = { [weak review] concepts, skillName in
+        self.session.onSessionCompleted = { [weak review, weak learnerModel] concepts, skillName in
             await review?.generateCards(forConcepts: concepts, skillName: skillName)
+            // The one production caller of trait extraction (`FR-LMD-01`). A session ending
+            // is the only moment new behavioural evidence exists, and the extractor is three
+            // aggregate queries and a pure function that usually concludes nothing.
+            await learnerModel?.observe()
         }
     }
 

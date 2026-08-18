@@ -20,14 +20,17 @@ import OSLog
 @Observable
 public final class LearnerModelStore {
     private let mistakes: MistakeRepository
+    private let sessions: SessionRepository
     private let clock: any Clock
     private let policy = LearnerModelPolicy()
     private let logger = Logger(subsystem: "com.sidhant.praxis", category: "learner-model")
 
     public private(set) var screen: LearnerModelScreenModel?
 
-    public init(mistakes: MistakeRepository, clock: any Clock) {
+    public init(mistakes: MistakeRepository, sessions: SessionRepository,
+                clock: any Clock) {
         self.mistakes = mistakes
+        self.sessions = sessions
         self.clock = clock
     }
 
@@ -80,6 +83,64 @@ public final class LearnerModelStore {
                 ? nil
                 : "None of this is reaching the model yet — personalising prompts from these "
                 + "beliefs isn't wired up. They are recorded and shown, and that is all.")
+    }
+
+    /// Observes behaviour and writes what it can defend (`FR-LMD-01`, `FR-LMD-03`).
+    ///
+    /// Called after a session ends. Cheap: three aggregate queries and a pure function that
+    /// usually returns nothing.
+    ///
+    /// **A trait the learner has edited is never overwritten.** `source.isFromUser` outranks
+    /// observation permanently — the same rule `FR-MIS-08` applies to mistake categories.
+    /// Someone who corrected a belief about themselves should not have to correct it again
+    /// after the next session.
+    @discardableResult
+    public func observe() async -> Int {
+        guard let observations = try? await sessions.traitObservations() else { return 0 }
+        let candidates = TraitExtractor().candidates(from: observations)
+        guard !candidates.isEmpty else { return 0 }
+
+        let now = clock.now
+        let existing = ((try? await mistakes.traits()) ?? [])
+            .reduce(into: [String: LearnerTrait]()) { $0[$1.key] = $1 }
+        var written = 0
+
+        for candidate in candidates {
+            if let current = existing[candidate.key], current.source.isFromUser { continue }
+
+            // Confidence moves through the shipped policy rather than being assigned here.
+            // A new belief starts at the policy's default and has to earn its way up;
+            // reinforcement has diminishing returns and is capped below 1, because a trait
+            // that reaches certainty stops being checkable.
+            let agrees = existing[candidate.key]?.value == candidate.value
+            let confidence: Double
+            if let current = existing[candidate.key] {
+                confidence = policy.reinforced(current, agrees: agrees, now: now)
+            } else {
+                confidence = LearnerTrait(key: candidate.key, value: candidate.value,
+                                          firstSeenAt: Timestamp(now),
+                                          updatedAt: Timestamp(now)).confidence
+            }
+
+            let trait = LearnerTrait(
+                id: existing[candidate.key]?.id ?? 0,
+                key: candidate.key, value: candidate.value, confidence: confidence,
+                evidenceCount: (existing[candidate.key]?.evidenceCount ?? 0) + 1,
+                source: .observed,
+                isPinned: existing[candidate.key]?.isPinned ?? false,
+                firstSeenAt: existing[candidate.key]?.firstSeenAt ?? Timestamp(now),
+                updatedAt: Timestamp(now))
+
+            do {
+                _ = try await mistakes.upsertTrait(
+                    trait, evidence: .init(note: candidate.evidence,
+                                           delta: confidence - (existing[candidate.key]?.confidence ?? 0)))
+                written += 1
+            } catch {
+                logger.error("could not write trait: \(String(describing: error))")
+            }
+        }
+        return written
     }
 
     /// Pinning exempts a trait from decay (`FR-LMD-04`): the learner asserted it, and

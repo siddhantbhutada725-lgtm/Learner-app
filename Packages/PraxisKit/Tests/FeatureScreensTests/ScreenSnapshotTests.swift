@@ -364,22 +364,23 @@ struct ScreenSnapshotTests {
     @Test("S11 Learner Model — beliefs grouped by what they are doing")
     func learnerModel() throws {
         let model = LearnerModelScreenModel(
+            // The wording is what `TraitExtractor` actually writes, so this render says what
+            // the screen will really show rather than an idealised version of it.
             inUse: [
-                trait(1, "Concrete code before abstract theory", "yes", 0.83, n: 41,
-                      source: .userStated, pinned: true,
-                      evidence: "You skipped the theory-first explanation in 28 of 41 sessions."),
-                trait(2, "Prefers 20–30 minute sessions", "25 min", 0.74, n: 63,
-                      evidence: "Sessions past 32 minutes are abandoned about a third of the time."),
-                trait(3, "Peak hour", "09:00–11:30", 0.71, n: 88,
-                      evidence: "Accuracy 84% inside this window against 71% outside it."),
+                trait(1, "Comfortable session length", "25", 0.72, n: 41,
+                      source: .userEdited, pinned: true,
+                      evidence: "Sessions you finished ran about 25 minutes; the 9 you "
+                              + "abandoned had reached about 48."),
+                trait(2, "Peak hours", "09:00, 10:00", 0.61, n: 88,
+                      evidence: "Accuracy 82% in those hours against 68% outside them, over "
+                              + "88 answers."),
             ],
             belowThreshold: [
-                // Held on very little, and the row has to say so rather than looking like
-                // the ones above it.
-                trait(4, "Weekend sessions get abandoned", "yes", 0.34, n: 3,
-                      evidence: "Two of three weekend sessions ended early."),
-                trait(5, "Analogies help", "yes", 0.44, n: 18,
-                      evidence: "You asked for a different explanation 7 times; 5 were analogies."),
+                // A brand-new belief starts at the policy's default and has to earn its way
+                // up, so this is where most beliefs sit for a long time.
+                trait(4, "Accuracy falls late in a session", "yes", 0.30, n: 4,
+                      evidence: "62% correct in the last third of your sessions against 84% "
+                              + "in the first, over 200 answers."),
             ],
             fading: [
                 trait(6, "Rushes the last items of a session", "yes", 0.31, n: 27,

@@ -27,7 +27,20 @@ accuracy, and prints a confusion matrix and a warning when over half of all answ
 label. On a conceptual-heavy set the constant-answer behaviour below would have scored well
 under micro accuracy, which would have been measuring the class balance.
 
-**Still to build:** a producer of `learner_trait` rows · trait injection into prompts.
+**Still to build:** trait injection into prompts — the last thing keeping S11's caveat true.
+
+**`TraitExtractor` is the trait producer** (`FR-LMD-01`), called from
+`SessionStore.onSessionCompleted`. It proposes three beliefs — comfortable session length,
+peak hours, and whether accuracy falls late in a session — each with the arithmetic it was
+drawn from as its evidence row, because `upsertTrait` will not store a belief without one.
+
+**It refuses far more often than it concludes**, and the thresholds are the point: 8 sessions
+or 20 attempts a side, and a 10-point accuracy gap. With one user small samples are normal
+for months, and S11 shows every belief the app holds — a confident row built on four sessions
+damages the thing that screen exists to establish. Confidence moves through
+`LearnerModelPolicy.reinforced` rather than being assigned, so a new belief starts at 0.3 and
+has to earn its way up. **A belief the learner edited is never overwritten**, the same rule
+`FR-MIS-08` applies to mistake categories.
 
 **The vectoriser is built and clustering runs** (`LexicalVectoriser`, ADR-024). Two things
 about it are load-bearing:

@@ -481,6 +481,74 @@ public actor SessionRepository {
         public let isEstablished: Bool
     }
 
+    /// Everything `TraitExtractor` needs, aggregated in the database rather than by loading
+    /// every attempt ever made.
+    ///
+    /// Hour bucketing happens here because it needs a calendar and a time zone, which is
+    /// environment — `LearningCore` takes the counts already made. `%H` is SQLite's local
+    /// hour via `'unixepoch'`/`'localtime'`, which is the hour the learner experienced;
+    /// bucketing in UTC would put a 9pm session in a different band twice a year.
+    public func traitObservations() async throws -> TraitExtractor.Observations {
+        try await database.read { db in
+            var completed: [Int] = [], abandoned: [Int] = []
+            for row in try Row.fetchAll(db, sql: """
+                SELECT state, focus_seconds FROM session
+                 WHERE state IN ('completed', 'abandoned', 'expired') AND focus_seconds > 0
+                """) {
+                let minutes = Int((row["focus_seconds"] as Int) / 60)
+                if (row["state"] as String) == "completed" { completed.append(minutes) }
+                else { abandoned.append(minutes) }
+            }
+
+            var byHour: [Int: TraitExtractor.Tally] = [:]
+            for row in try Row.fetchAll(db, sql: """
+                SELECT CAST(strftime('%H', submitted_at / 1000, 'unixepoch', 'localtime')
+                            AS INTEGER) AS hour,
+                       SUM(CASE WHEN is_correct = 1 THEN 1 ELSE 0 END) AS correct,
+                       COUNT(*) AS total
+                  FROM attempt
+                 WHERE is_correct IS NOT NULL
+                 GROUP BY hour
+                """) {
+                byHour[row["hour"]] = TraitExtractor.Tally(correct: row["correct"],
+                                                           total: row["total"])
+            }
+
+            // First and last third of each session by answering order. Sessions with fewer
+            // than three attempts are skipped — thirds of a two-item session are not thirds.
+            var early = TraitExtractor.Tally(), late = TraitExtractor.Tally()
+            for row in try Row.fetchAll(db, sql: """
+                WITH ranked AS (
+                    SELECT session_id, is_correct,
+                           ROW_NUMBER() OVER (PARTITION BY session_id ORDER BY submitted_at)
+                             AS position,
+                           COUNT(*)     OVER (PARTITION BY session_id) AS n
+                      FROM attempt
+                     WHERE session_id IS NOT NULL AND is_correct IS NOT NULL
+                )
+                SELECT CASE WHEN position * 3 <= n THEN 'early'
+                            WHEN (position - 1) * 3 >= n * 2 THEN 'late'
+                            ELSE 'middle' END AS band,
+                       SUM(CASE WHEN is_correct = 1 THEN 1 ELSE 0 END) AS correct,
+                       COUNT(*) AS total
+                  FROM ranked
+                 WHERE n >= 3
+                 GROUP BY band
+                """) {
+                let tally = TraitExtractor.Tally(correct: row["correct"], total: row["total"])
+                switch row["band"] as String {
+                case "early": early = tally
+                case "late":  late = tally
+                default: break
+                }
+            }
+
+            return TraitExtractor.Observations(
+                completedMinutes: completed, abandonedMinutes: abandoned,
+                accuracyByHour: byHour, early: early, late: late)
+        }
+    }
+
     /// Concepts studied since a cutoff, for the planner's "don't reopen what just closed".
     public func recentConcepts(skillID: Int64, since: Date) async throws -> [Int64] {
         try await database.read { db in

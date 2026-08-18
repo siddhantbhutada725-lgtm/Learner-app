@@ -316,6 +316,137 @@ struct MistakeClassificationTests {
         }
     }
 
+    // MARK: - Trait extraction
+
+    /// Seeds sessions and attempts directly: the extractor's thresholds need more history
+    /// than a test can produce by playing the loop, which is the point of them.
+    private func seedHistory(_ h: Harness, completed: [Int], abandoned: [Int],
+                             lateDrop: Bool) async throws {
+        try await h.environment.database.write { db in
+            let itemID = try Int64.fetchOne(db, sql: "SELECT MIN(id) FROM item")!
+            var sessionID: Int64 = 100
+            var attemptID: Int64 = 100
+
+            for (state, lengths) in [("completed", completed), ("abandoned", abandoned)] {
+                for minutes in lengths {
+                    sessionID += 1
+                    try db.execute(sql: """
+                        INSERT INTO session (id, uuid, skill_id, kind, started_at, ended_at,
+                                             focus_seconds, state, created_at, updated_at)
+                        VALUES (?, ?, 1, 'study', 0, 0, ?, ?, 0, 0)
+                        """, arguments: [sessionID, "s\(sessionID)", minutes * 60, state])
+
+                    // Nine attempts per session so the thirds are well defined.
+                    for position in 0..<9 {
+                        attemptID += 1
+                        let isLate = position >= 6
+                        let correct = lateDrop && isLate ? (position % 3 == 0) : true
+                        try db.execute(sql: """
+                            INSERT INTO attempt (id, uuid, item_id, session_id, started_at,
+                                                 submitted_at, latency_ms, is_correct, score,
+                                                 created_at)
+                            VALUES (?, ?, ?, ?, 0, ?, 900, ?, ?, 0)
+                            """, arguments: [attemptID, "a\(attemptID)", itemID, sessionID,
+                                             position * 1000, correct ? 1 : 0,
+                                             correct ? 1 : 0])
+                    }
+                }
+            }
+        }
+    }
+
+    /// `FR-LMD-01` end to end. Until this existed nothing wrote a `learner_trait` row, so
+    /// S11 was structurally empty however much the app was used.
+    @Test("Enough history produces a belief, and it reaches S11 with its evidence")
+    func observationProducesTraits() async throws {
+        let h = try await harness(); defer { h.cleanUp() }
+        try await seedHistory(h, completed: [25, 24, 26, 25, 23],
+                              abandoned: [45, 50, 42, 48], lateDrop: true)
+
+        let written = await h.environment.learnerModel.observe()
+        #expect(written > 0)
+
+        await h.environment.learnerModel.load()
+        let screen = h.environment.learnerModel.screen
+        #expect(screen?.isEmpty == false)
+
+        guard let length = screen?.all.first(where: { $0.name == "Comfortable session length" })
+        else { Issue.record("expected a session-length belief"); return }
+        // `FR-LMD-02`: the evidence is stored with it and shown on the row.
+        #expect(length.latestEvidence?.contains("25 minutes") == true)
+        #expect(length.source == .observed)
+        // A brand-new belief starts at the policy's default rather than arriving confident.
+        #expect(length.confidence <= 0.35)
+    }
+
+    /// Thresholds exist because with one user, small samples are the normal case for months
+    /// — and S11 shows every belief the app holds.
+    @Test("Thin history produces no beliefs at all")
+    func thinHistoryProducesNothing() async throws {
+        let h = try await harness(); defer { h.cleanUp() }
+        try await seedHistory(h, completed: [25, 24], abandoned: [45], lateDrop: false)
+
+        #expect(await h.environment.learnerModel.observe() == 0)
+        await h.environment.learnerModel.load()
+        #expect(h.environment.learnerModel.screen?.isEmpty == true)
+    }
+
+    /// The same rule `FR-MIS-08` applies to mistake categories: someone who corrected a
+    /// belief about themselves should not have to correct it again after the next session.
+    @Test("A belief the learner edited is never overwritten by observation")
+    func userEditedBeliefsSurviveObservation() async throws {
+        let h = try await harness(); defer { h.cleanUp() }
+        try await seedHistory(h, completed: [25, 24, 26, 25, 23],
+                              abandoned: [45, 50, 42, 48], lateDrop: false)
+
+        try await h.environment.mistakeRepository.upsertTrait(
+            LearnerTrait(key: "comfortable_session_length", value: .int(50),
+                         confidence: 0.9, source: .userEdited,
+                         firstSeenAt: Timestamp(millis: 0),
+                         updatedAt: Timestamp(h.environment.clock.now)),
+            evidence: .init(note: "you told me 50 minutes", delta: 0.5))
+
+        await h.environment.learnerModel.observe()
+
+        let stored = try await h.environment.mistakeRepository.traits()
+            .first { $0.key == "comfortable_session_length" }
+        #expect(stored?.value == .int(50))
+        #expect(stored?.source == .userEdited)
+    }
+
+    /// **The wiring, not the extractor.** Every other trait test calls `observe()` directly,
+    /// so none of them notices if nothing ever calls it — which is the bug this repo has
+    /// shipped five times. This plays a real session to its recap and asserts a belief
+    /// appeared, so deleting the call from `onSessionCompleted` fails here.
+    @Test("Finishing a session is what produces beliefs, not a test calling observe()")
+    func sessionCompletionTriggersObservation() async throws {
+        let h = try await harness(); defer { h.cleanUp() }
+        // History that clears the extractor's thresholds, but no traits written yet.
+        try await seedHistory(h, completed: [25, 24, 26, 25, 23],
+                              abandoned: [45, 50, 42, 48], lateDrop: false)
+        #expect(try await h.environment.mistakeRepository.traits().isEmpty)
+
+        await h.environment.session.start(skillID: h.skillID, minutes: 25, skillName: "DSA")
+        for _ in 0..<40 {
+            switch h.environment.session.screen?.stage {
+            case .question: await answer(h, correct: true)
+            case .learn, .feedback, .preparing, .code: await h.environment.session.advance()
+            case .recap, .unavailable, .none: break
+            }
+            if case .recap? = h.environment.session.screen?.stage { break }
+        }
+        guard case .recap? = h.environment.session.screen?.stage else {
+            Issue.record("expected the session to reach its recap"); return
+        }
+        // `onSessionCompleted` is deliberately not awaited before the recap renders — card
+        // generation takes minutes on a local model. This is the seam that exists for tests.
+        await h.environment.session.awaitCardGeneration()
+
+        let traits = try await h.environment.mistakeRepository.traits()
+        #expect(!traits.isEmpty)
+        #expect(traits.contains { $0.key == "comfortable_session_length" })
+    }
+
     // MARK: - Clustering
 
     /// `FR-MIS-04` end to end: two mistakes describing one misunderstanding become a
