@@ -318,6 +318,64 @@ Fixed in three places, because the failure would have hit every capability, not 
 path*, not of the model. Before concluding a model is weak, confirm the harness gave it a
 fair chance — output budget, thinking mode, and prompt version included.
 
+### Measured again, M6 (18 Aug 2026) — 203 cases, and the 10-case number was flattering
+
+The golden set went from 10 cases to **203**, balanced 29 per category. `qwen3:8b` scores
+**18% macro**, not the 30% the 10-case set reported, with **203/203 schema validity**.
+
+| | recall |
+|---|---|
+| conceptual | **100%** (29/29) |
+| careless | 14% (4/29) |
+| time_management | 7% (2/29) |
+| recall | 3% (1/29) |
+| procedural | **0%** (0/29) |
+| misread | **0%** (0/29) |
+| overconfidence | **0%** (0/29) |
+
+**That 100% is not competence, it is the shape of the failure.** 192 of 203 answers were
+`conceptual`. Across the whole run the model emitted only three distinct labels of the seven,
+and **never once** produced `misread` or `overconfidence`. The conceptual row is at 100%
+because a constant is right whenever the constant is the answer.
+
+This is why the harness now reports **macro** agreement rather than accuracy. On a set that
+happened to be conceptual-heavy — which real mistakes plausibly are — the identical behaviour
+would have scored well, and micro accuracy would have been measuring the class balance.
+
+**The cheapest explanation was tested and is wrong.** `conceptual` is listed first in the
+prompt's category block, so the obvious reading is that a weak model picks the first item off
+a list. `classify_mistake_reordered.md` is the same prompt with the seven reversed:
+
+| | `conceptual` share | macro |
+|---|---|---|
+| conceptual listed first | 192/203 (95%) | 18% |
+| conceptual listed last | 37/42 (88%) | 21% |
+
+The constant did not move. It is a property of the model, not the ordering. Worth the five
+minutes: "the ordering dominates" and "the model cannot make the distinction" have completely
+different fixes, and only one of them is free.
+
+**A prediction made before the run was also wrong, and the way it was wrong matters.** The
+prompt has seven slots and none of them says whether the material is *established* or whether
+the learner has *succeeded on this concept before* — which are precisely the signals
+separating `careless` from `overconfidence`, and `recall` from never having known it. The
+expectation was that those two pairs would dominate the confusions. They do not appear at
+all: the model does not confuse `careless` with `overconfidence`, it declines to use either
+word. The contract gap is real and it is **not the binding constraint**, and a session spent
+adding fields to the prompt would have moved nothing.
+
+**What this settles.** Option (1) or (3) from the M2 entry above, not prompt work. Nothing in
+the wording is the lever when the output is a constant, and the 0.80 bar is not 18% away from
+being met by tuning. `MistakeHeuristic` is therefore the shipped classifier in practice, not
+a fallback — and it is built to answer `nil` for `conceptual`, `procedural` and `misread`
+rather than guess, which is the opposite failure mode to the model's and the safer one:
+patterns cluster on category, so a fabricated label does not merely fail to help, it
+manufactures a pattern that is not there.
+
+**Still unmeasured:** whether a 14B local model or a free-tier cloud model clears the bar.
+The eval is now large enough to tell the difference between competence and a constant, which
+the 10-case set was not.
+
 ### R8 — Ollama dependency is fragile · L3 × I3 = **9**
 
 An external process the user installs and updates independently. Model names change,

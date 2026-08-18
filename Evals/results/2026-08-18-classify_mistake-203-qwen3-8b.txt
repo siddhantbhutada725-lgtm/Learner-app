@@ -1,0 +1,198 @@
+[1mclassify_mistake[0m — 203 cases
+
+  ✗ procedural-mergesort-arith: expected procedural, got conceptual
+  ✗ procedural-binsearch-mid: expected procedural, got conceptual
+  ✗ procedural-bigo-drop-lower: expected procedural, got conceptual
+  ✗ procedural-heap-index-child: expected procedural, got conceptual
+  ✗ procedural-dp-fib-base: expected procedural, got conceptual
+  ✗ procedural-bfs-visited-mark: expected procedural, got conceptual
+  ✗ procedural-quickselect-partition: expected procedural, got conceptual
+  ✗ procedural-matrix-index-order: expected procedural, got conceptual
+  ✗ procedural-dijkstra-relax: expected procedural, got conceptual
+  ✗ procedural-sliding-window-shrink: expected procedural, got conceptual
+  ✗ procedural-inorder-order: expected procedural, got conceptual
+  ✗ procedural-mod-negative: expected procedural, got conceptual
+  ✗ procedural-two-sum-index: expected procedural, got conceptual
+  ✗ procedural-loop-bound-inclusive: expected procedural, got conceptual
+  ✗ procedural-heap-sift-direction: expected procedural, got conceptual
+  ✗ procedural-dp-knapsack-order: expected procedural, got conceptual
+  ✗ procedural-string-slice-end: expected procedural, got conceptual
+  ✗ procedural-union-rank: expected procedural, got conceptual
+  ✗ procedural-reverse-list-pointer: expected procedural, got conceptual
+  ✗ procedural-bigo-nested-loop: expected procedural, got conceptual
+  ✗ procedural-prefix-sum-range: expected procedural, got conceptual
+  ✗ procedural-binary-search-bound: expected procedural, got conceptual
+  ✗ procedural-dfs-backtrack-undo: expected procedural, got conceptual
+  ✗ procedural-gcd-euclid-arg: expected procedural, got conceptual
+  ✗ procedural-level-order-count: expected procedural, got conceptual
+  ✗ procedural-sort-comparator-sign: expected procedural, got conceptual
+  ✗ procedural-power-of-two-check: expected procedural, got conceptual
+  ✗ procedural-bfs-dist-init: expected procedural, got conceptual
+  ✗ procedural-matrix-bounds: expected procedural, got conceptual
+  ✗ careless-binsearch-complexity: expected careless, got conceptual
+  ✗ careless-off-by-one-loop: expected careless, got conceptual
+  ✗ careless-array-access-cost: expected careless, got conceptual
+  ✗ careless-stack-order: expected careless, got conceptual
+  ✗ careless-hash-average: expected careless, got conceptual
+  ✗ careless-bubble-worst: expected careless, got conceptual
+  ✗ careless-queue-order: expected careless, got conceptual
+  ✗ careless-bst-inorder: expected careless, got conceptual
+  ✗ careless-linkedlist-prepend: expected careless, got conceptual
+  ✗ careless-mergesort-time: expected careless, got conceptual
+  ✗ careless-bfs-structure: expected careless, got conceptual
+  ✗ careless-heap-peek: expected careless, got conceptual
+  ✗ careless-string-length-cost: expected careless, got conceptual
+  ✗ careless-dfs-structure: expected careless, got conceptual
+  ✗ careless-set-membership: expected careless, got conceptual
+  ✗ careless-binary-digits: expected careless, got conceptual
+  ✗ careless-insertion-best: expected careless, got conceptual
+  ✗ careless-heap-build: expected careless, got conceptual
+  ✗ careless-array-vs-list-index: expected careless, got conceptual
+  ✗ careless-bst-search-balanced: expected careless, got conceptual
+  ✗ careless-queue-two-stacks: expected careless, got conceptual
+  ✗ careless-sum-first-n: expected careless, got conceptual
+  ✗ careless-dfs-recursion-space: expected careless, got conceptual
+  ✗ careless-hash-delete: expected careless, got conceptual
+  ✗ careless-bits-in-byte: expected careless, got conceptual
+  ✗ recall-fsrs-forgetting: expected recall, got conceptual
+  ✗ recall-kruskal-structure: expected recall, got conceptual
+  ✗ recall-floyd-warshall-order: expected recall, got conceptual
+  ✗ recall-kmp-purpose: expected recall, got conceptual
+  ✗ recall-avl-rotation: expected recall, got conceptual
+  ✗ recall-bellman-ford-iterations: expected recall, got conceptual
+  ✗ recall-quicksort-space: expected recall, got conceptual
+  ✗ recall-bloom-filter-error: expected recall, got conceptual
+  ✗ recall-dijkstra-heap-complexity: expected recall, got conceptual
+  ✗ recall-tarjan-purpose: expected recall, got conceptual
+  ✗ recall-red-black-property: expected recall, got conceptual
+  ✗ recall-topological-kahn: expected recall, got conceptual
+  ✗ recall-lru-structures: expected recall, got conceptual
+  ✗ recall-heapsort-space: expected recall, got conceptual
+  ✗ recall-segment-tree-build: expected recall, got conceptual
+  ✗ recall-catalan-use: expected recall, got conceptual
+  ✗ recall-manacher-purpose: expected recall, got conceptual
+  ✗ recall-fenwick-operation: expected recall, got conceptual
+  ✗ recall-mst-cut-property: expected recall, got conceptual
+  ✗ recall-amortised-potential: expected recall, got conceptual
+  ✗ recall-aho-corasick: expected recall, got conceptual
+  ✗ recall-skip-list-expected: expected recall, got conceptual
+  ✗ recall-bipartite-check: expected recall, got conceptual
+  ✗ recall-dp-lis-complexity: expected recall, got conceptual
+  ✗ recall-edit-distance-recurrence: expected recall, got conceptual
+  ✗ recall-hash-open-vs-chain: expected recall, got conceptual
+  ✗ recall-quickselect-average: expected recall, got conceptual
+  ✗ recall-trie-space: expected recall, got conceptual
+  ✗ time_management-abandoned-dp: expected time_management, got procedural
+  ✗ time_management-truncated-dijkstra: expected time_management, got conceptual
+  ✗ time_management-rushed-last-minute: expected time_management, got conceptual
+  ✗ time_management-half-written-merge: expected time_management, got procedural
+  ✗ time_management-gave-up-graph: expected time_management, got conceptual
+  ✗ time_management-rushed-arith: expected time_management, got conceptual
+  ✗ time_management-unfinished-backtracking: expected time_management, got conceptual
+  ✗ time_management-timeout-lru: expected time_management, got procedural
+  ✗ time_management-rushed-guess-sort: expected time_management, got conceptual
+  ✗ time_management-stopped-mid-recurrence: expected time_management, got conceptual
+  ✗ time_management-abandoned-union: expected time_management, got conceptual
+  ✗ time_management-rushed-complexity-guess: expected time_management, got conceptual
+  ✗ time_management-half-window: expected time_management, got conceptual
+  ✗ time_management-timer-heap: expected time_management, got conceptual
+  ✗ time_management-rushed-final-answer: expected time_management, got conceptual
+  ✗ time_management-stopped-graph-repr: expected time_management, got procedural
+  ✗ time_management-partial-quicksort: expected time_management, got conceptual
+  ✗ time_management-rushed-bigo: expected time_management, got conceptual
+  ✗ time_management-abandoned-serialize: expected time_management, got conceptual
+  ✗ time_management-timer-string: expected time_management, got conceptual
+  ✗ time_management-rushed-recursion-base: expected time_management, got conceptual
+  ✗ time_management-incomplete-matrix: expected time_management, got conceptual
+  ✗ time_management-abandoned-topo: expected time_management, got conceptual
+  ✗ time_management-rushed-pick: expected time_management, got conceptual
+  ✗ time_management-timer-binary-tree: expected time_management, got conceptual
+  ✗ time_management-half-two-sum: expected time_management, got conceptual
+  ✗ time_management-rushed-yes-no: expected time_management, got conceptual
+  ✗ misread-space-vs-time-merge: expected misread, got conceptual
+  ✗ misread-worst-vs-average-quick: expected misread, got conceptual
+  ✗ misread-best-vs-worst-insertion: expected misread, got conceptual
+  ✗ misread-space-vs-time-bfs: expected misread, got conceptual
+  ✗ misread-count-vs-list: expected misread, got conceptual
+  ✗ misread-iterative-vs-recursive: expected misread, got conceptual
+  ✗ misread-undirected-vs-directed: expected misread, got conceptual
+  ✗ misread-min-vs-max-heap: expected misread, got conceptual
+  ✗ misread-insert-vs-search: expected misread, got conceptual
+  ✗ misread-prefix-vs-suffix: expected misread, got conceptual
+  ✗ misread-stable-vs-inplace: expected misread, got conceptual
+  ✗ misread-edges-vs-vertices: expected misread, got conceptual
+  ✗ misread-dfs-vs-bfs-asked: expected misread, got conceptual
+  ✗ misread-amortised-vs-worst: expected misread, got conceptual
+  ✗ misread-value-vs-index: expected misread, got conceptual
+  ✗ misread-directed-vs-undirected-mst: expected misread, got conceptual
+  ✗ misread-build-vs-insert: expected misread, got conceptual
+  ✗ misread-recursive-space-vs-time: expected misread, got conceptual
+  ✗ misread-lookup-vs-insert-trie: expected misread, got conceptual
+  ✗ misread-worst-vs-expected-hash: expected misread, got conceptual
+  ✗ misread-in-vs-pre-order: expected misread, got conceptual
+  ✗ misread-count-vs-sum: expected misread, got conceptual
+  ✗ misread-stability-vs-comparison: expected misread, got conceptual
+  ✗ misread-delete-vs-search-bst: expected misread, got conceptual
+  ✗ misread-negative-vs-cycle: expected misread, got conceptual
+  ✗ misread-time-vs-space-dp: expected misread, got conceptual
+  ✗ misread-push-vs-pop: expected misread, got conceptual
+  ✗ misread-bfs-vs-dijkstra: expected misread, got conceptual
+  ✗ misread-first-vs-all: expected misread, got conceptual
+  ✗ overconfidence-suffix-automaton-new: expected overconfidence, got conceptual
+  ✗ overconfidence-splay-amortised: expected overconfidence, got conceptual
+  ✗ overconfidence-treap-priority: expected overconfidence, got conceptual
+  ✗ overconfidence-heavy-light: expected overconfidence, got conceptual
+  ✗ overconfidence-mo-algorithm: expected overconfidence, got conceptual
+  ✗ overconfidence-link-cut-tree: expected overconfidence, got conceptual
+  ✗ overconfidence-persistent-ds: expected overconfidence, got conceptual
+  ✗ overconfidence-wavelet-tree: expected overconfidence, got conceptual
+  ✗ overconfidence-suffix-array-build: expected overconfidence, got conceptual
+  ✗ overconfidence-fft-convolution: expected overconfidence, got conceptual
+  ✗ overconfidence-bitset-optimisation: expected overconfidence, got conceptual
+  ✗ overconfidence-centroid-decomposition: expected overconfidence, got conceptual
+  ✗ overconfidence-sqrt-decomposition: expected overconfidence, got conceptual
+  ✗ overconfidence-van-emde-boas: expected overconfidence, got conceptual
+  ✗ overconfidence-rope-structure: expected overconfidence, got conceptual
+  ✗ overconfidence-interval-tree-query: expected overconfidence, got conceptual
+  ✗ overconfidence-kd-tree-dimension: expected overconfidence, got conceptual
+  ✗ overconfidence-suffix-tree-space: expected overconfidence, got conceptual
+  ✗ overconfidence-min-cut-max-flow: expected overconfidence, got conceptual
+  ✗ overconfidence-hungarian-algorithm: expected overconfidence, got conceptual
+  ✗ overconfidence-bloom-vs-cuckoo: expected overconfidence, got conceptual
+  ✗ overconfidence-skip-list-vs-tree: expected overconfidence, got conceptual
+  ✗ overconfidence-lca-binary-lifting: expected overconfidence, got conceptual
+  ✗ overconfidence-dsu-rollback: expected overconfidence, got conceptual
+  ✗ overconfidence-z-algorithm: expected overconfidence, got conceptual
+  ✗ overconfidence-convex-hull-trick: expected overconfidence, got conceptual
+  ✗ overconfidence-matrix-exponentiation: expected overconfidence, got conceptual
+  ✗ overconfidence-euler-tour-tree: expected overconfidence, got conceptual
+  ✗ overconfidence-bitmask-dp-bound: expected overconfidence, got conceptual
+
+[1mmodel                      macro    micro   schema   p50[0m
+qwen3:8b                     18%      18%   203/203  6620ms
+
+[1mqwen3:8b — recall by category[0m
+  conceptual       ████████████████████ 100%  (29/29)
+  procedural       ░░░░░░░░░░░░░░░░░░░░   0%  (0/29)
+  careless         ███░░░░░░░░░░░░░░░░░  14%  (4/29)
+  recall           █░░░░░░░░░░░░░░░░░░░   3%  (1/29)
+  time_management  █░░░░░░░░░░░░░░░░░░░   7%  (2/29)
+  misread          ░░░░░░░░░░░░░░░░░░░░   0%  (0/29)
+  overconfidence   ░░░░░░░░░░░░░░░░░░░░   0%  (0/29)
+
+[1mqwen3:8b — confusion, expected → predicted[0m
+                  care conc proc reca time 
+  conceptual      ·    29   ·    ·    ·    
+  procedural      ·    29   ·    ·    ·    
+  careless        4    25   ·    ·    ·    
+  recall          ·    28   ·    1    ·    
+  time_management ·    23   4    ·    2    
+  misread         ·    29   ·    ·    ·    
+  overconfidence  ·    29   ·    ·    ·    
+
+  [33m⚠ 192/203 of all answers were `conceptual` — this is closer to a constant than a classifier[0m
+
+[33m⚠ best macro 18% < 80% — classify_mistake should not run at T1 on these models[0m
+  Options: a larger local model, spend free-tier quota on it, or accept the heuristic fallback.
+
+[exited with code 0]

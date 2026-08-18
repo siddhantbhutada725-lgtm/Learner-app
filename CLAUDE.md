@@ -19,10 +19,16 @@ re-teach) · `LearnerTrait` + `LearnerModelPolicy` (decay, injection budget, 10%
 27 tests.
 
 Also shipped: schema **`v007`** (mistake, mistake_pattern, learner_trait, trait_evidence)
-and `MistakeRepository`. 20 tests, four of them mutation-verified.
+and `MistakeRepository`. 20 tests, four of them mutation-verified. Plus `MistakeHeuristic`,
+`MistakeClassifier`, and the eval set at **203 cases** — 18 tests.
 
-**Still to build:** the lexical vectoriser ADR-024 calls for · `ClassifyMistake` + its
-200-case eval · S08 Mistakes · S09 Pattern Detail · S11 Learner Model.
+The eval harness now reports **macro** agreement (the mean of per-category recalls), not
+accuracy, and prints a confusion matrix and a warning when over half of all answers are one
+label. On a conceptual-heavy set the constant-answer behaviour below would have scored well
+under micro accuracy, which would have been measuring the class balance.
+
+**Still to build:** the lexical vectoriser ADR-024 calls for · wiring `MistakeClassifier`
+into the session loop · S08 Mistakes · S09 Pattern Detail · S11 Learner Model.
 
 **Two rules in `MistakeRepository` are not in the schema, because SQLite cannot express
 either.** `FR-MIS-08` (a learner's recategorisation is sticky) needs the row's current
@@ -40,9 +46,27 @@ and no error. Ollama's `/api/embed` needs a model that is not pulled. So cluster
 lexical similarity plus the taxonomy conjunction — and **when a real embedding arrives, the
 0.82 threshold must be re-measured against its distribution, never inherited.**
 
-**`classify_mistake` is already measured as inadequate**: `qwen3:8b` scores 30% against the
-0.80 bar, `llama3.2:1b` 20%, both with 10/10 schema validity (`docs/17 § R7`). Build the
-200-case eval expecting the local tier to fail it; that is the finding, not a surprise.
+**`classify_mistake` is built, measured at 203 cases, and the local tier does not merely
+fail the bar — it answers a constant.** `qwen3:8b` scores **18% macro** with 203/203 schema
+validity. 192 of 203 answers were `conceptual`; only three of the seven labels were ever
+emitted and `misread` and `overconfidence` never appeared at all. The 100% recall on
+`conceptual` is the shape of the failure, not competence.
+
+The cheap explanation was tested and refuted: `classify_mistake_reordered.md` (kept as the
+control, not a candidate) puts `conceptual` last, and the constant did not move — 88% still
+`conceptual`. **Not positional bias, and not a prompt problem.** Do not spend a session on
+wording; `docs/17 § R7` has the numbers and the two remaining options.
+
+So `MistakeHeuristic` is the classifier in practice. It reads timing and confidence only, and
+it **returns `nil` for `conceptual`, `procedural` and `misread`** rather than guess — those
+three differ only in what the answer says, and a fabricated category does not fail quietly:
+patterns cluster *on category*, so a wrong label manufactures a pattern that is not there.
+`MistakeClassifier` throws `notClassifiable` rather than defaulting, and writes no row.
+
+**Nothing calls `MistakeClassifier` yet.** The signals it needs — median latency for the item
+type, whether the concept has been answered correctly before, whether the material is
+established — are queries that do not exist. Wire it as a background job like
+`VerificationCoordinator`, never in the answer path: p50 is 6.6 s.
 
 ### Screens can be looked at now, and the first look found a bug
 

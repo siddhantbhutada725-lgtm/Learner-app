@@ -1,0 +1,36 @@
+classify_mistake — ORDER CONTROL, qwen3:8b, 42 balanced cases (6 per category)
+prompt: classify_mistake_reordered (identical to v1 except the seven categories are
+listed in reverse, conceptual last instead of first)
+
+model                      macro    micro   schema   p50
+qwen3:8b                     21%      21%   42/42    4488ms
+
+recall by category
+  conceptual       100%  (6/6)
+  procedural         0%  (0/6)
+  careless          17%  (1/6)
+  recall            17%  (1/6)
+  time_management   17%  (1/6)
+  misread            0%  (0/6)
+  overconfidence     0%  (0/6)
+
+confusion, expected -> predicted
+                  care conc proc reca time
+  conceptual      .    6    .    .    .
+  procedural      .    6    .    .    .
+  careless        1    5    .    .    .
+  recall          .    5    .    1    .
+  time_management .    3    2    .    1
+  misread         .    6    .    .    .
+  overconfidence  .    6    .    .    .
+
+  !! 37/42 of all answers were `conceptual`
+
+THE POINT OF THIS RUN
+  v1 (conceptual listed first)  192/203 = 95% `conceptual`
+  this (conceptual listed last)  37/42  = 88% `conceptual`
+
+The constant did not follow the ordering, so the collapse is not the model picking the
+first item off a list. It is a property of the model. Ruling this out mattered: "the
+prompt's ordering dominates" and "the model cannot make the distinction" have completely
+different fixes, and the first is free to test.
