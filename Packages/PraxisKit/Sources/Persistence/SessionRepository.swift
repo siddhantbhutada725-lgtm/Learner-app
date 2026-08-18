@@ -396,6 +396,91 @@ public actor SessionRepository {
         }
     }
 
+    /// One attempt by id. Needed by the background mistake classifier, which runs long
+    /// after the session that produced it has closed.
+    public func attempt(id: Int64) async throws -> Attempt? {
+        try await database.read { db in
+            try Row.fetchOne(db, sql: "SELECT * FROM attempt WHERE id = ?",
+                             arguments: [id]).map(Self.decodeAttempt)
+        }
+    }
+
+    /// Everything `MistakeHeuristic` needs about an attempt that it cannot see for itself.
+    ///
+    /// One query rather than four, because this runs on every wrong answer and the point of
+    /// classifying in the background is not to make the session pay for it.
+    ///
+    /// **The median is the learner's own, not a constant.** Comparing against a global
+    /// number would classify a slow, careful person as confused on every item and a fast one
+    /// as careless on every item — the whole signal is *relative to how they normally
+    /// answer*. It is taken over the same item kind, since a coding item and an MCQ are not
+    /// comparable, and returns 0 when there is not enough history to have a median at all,
+    /// which the heuristic reads as "decline".
+    public func mistakeSignals(attemptID: Int64, conceptID: Int64?,
+                               kind: ItemKind) async throws -> MistakeSignalRow {
+        try await database.read { db in
+            // Excludes the attempt being classified: an item is not evidence about itself.
+            let median = try Double.fetchOne(db, sql: """
+                SELECT AVG(latency_ms) FROM (
+                    SELECT a.latency_ms FROM attempt a
+                      JOIN item i ON i.id = a.item_id
+                     WHERE i.kind = ? AND a.id <> ? AND a.latency_ms > 0
+                     ORDER BY a.latency_ms
+                     LIMIT 2 - (SELECT COUNT(*) FROM attempt a2
+                                  JOIN item i2 ON i2.id = a2.item_id
+                                 WHERE i2.kind = ? AND a2.id <> ? AND a2.latency_ms > 0) % 2
+                    OFFSET (SELECT (COUNT(*) - 1) / 2 FROM attempt a3
+                              JOIN item i3 ON i3.id = a3.item_id
+                             WHERE i3.kind = ? AND a3.id <> ? AND a3.latency_ms > 0)
+                )
+                """, arguments: [kind.rawValue, attemptID, kind.rawValue, attemptID,
+                                 kind.rawValue, attemptID]) ?? 0
+
+            let confidence = try Int.fetchOne(db, sql: """
+                SELECT confidence_post FROM attempt WHERE id = ?
+                """, arguments: [attemptID])
+
+            let wasAbandoned = try Bool.fetchOne(db, sql: """
+                SELECT COALESCE(TRIM(response_text), '') = '' FROM attempt WHERE id = ?
+                """, arguments: [attemptID]) ?? false
+
+            // Answered correctly on this concept before, on some *other* attempt. This is
+            // what separates a retrieval failure from never having known it.
+            var hasPriorSuccess = false
+            var isEstablished = false
+            if let conceptID {
+                hasPriorSuccess = (try Int.fetchOne(db, sql: """
+                    SELECT COUNT(*) FROM attempt a
+                      JOIN item_concept ic ON ic.item_id = a.item_id
+                     WHERE ic.concept_id = ? AND a.is_correct = 1 AND a.id <> ?
+                    """, arguments: [conceptID, attemptID]) ?? 0) > 0
+
+                // Practised at all, by the same measure mastery uses. The difference between
+                // a slip and a bad guess on new ground.
+                isEstablished = (try Int.fetchOne(db, sql: """
+                    SELECT evidence_n FROM concept_mastery WHERE concept_id = ?
+                    """, arguments: [conceptID]) ?? 0) > 0
+            }
+
+            return MistakeSignalRow(
+                medianSeconds: median / 1000,
+                confidence: confidence,
+                wasAbandoned: wasAbandoned,
+                hasPriorSuccess: hasPriorSuccess,
+                isEstablished: isEstablished)
+        }
+    }
+
+    /// The persisted half of `MistakeHeuristic.Signals`. The latency of the attempt itself
+    /// is already in hand at the call site, so it is not re-read here.
+    public struct MistakeSignalRow: Sendable, Equatable {
+        public let medianSeconds: Double
+        public let confidence: Int?
+        public let wasAbandoned: Bool
+        public let hasPriorSuccess: Bool
+        public let isEstablished: Bool
+    }
+
     /// Concepts studied since a cutoff, for the planner's "don't reopen what just closed".
     public func recentConcepts(skillID: Int64, since: Date) async throws -> [Int64] {
         try await database.read { db in

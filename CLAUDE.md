@@ -63,10 +63,22 @@ three differ only in what the answer says, and a fabricated category does not fa
 patterns cluster *on category*, so a wrong label manufactures a pattern that is not there.
 `MistakeClassifier` throws `notClassifiable` rather than defaulting, and writes no row.
 
-**Nothing calls `MistakeClassifier` yet.** The signals it needs — median latency for the item
-type, whether the concept has been answered correctly before, whether the material is
-established — are queries that do not exist. Wire it as a background job like
-`VerificationCoordinator`, never in the answer path: p50 is 6.6 s.
+**`MistakeCoordinator` is the one production caller**, wired at `SessionStore.onWrongAnswer`
+and registered at launch. Queued after the attempt is durable, worked at maintenance
+priority, never in the answer path — a 6.6 s p50 between answering and seeing the explanation
+would make the loop feel broken. `SessionRepository.mistakeSignals` supplies what the
+heuristic cannot see for itself, and **the median is the learner's own, per item kind**: a
+global constant would call a slow, careful person confused on every item.
+
+Unwiring `onWrongAnswer` fails four tests in `MistakeClassificationTests`. That is the point
+of the suite — the capability is unit-tested elsewhere, and what nothing else covered was
+that answering wrong causes any of it to run.
+
+**A drain bug was found here and it was also live in `VerificationCoordinator`.** Guarding on
+`drainTask == nil || isCancelled` never becomes true again after a drain completes normally,
+so every later call returned immediately and the queue stopped being worked. Verification
+enqueues on every generated batch, so only the first batch of a session was ever verified.
+Both now clear the handle when the drain finishes.
 
 ### Screens can be looked at now, and the first look found a bug
 

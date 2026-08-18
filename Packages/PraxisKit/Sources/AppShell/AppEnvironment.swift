@@ -36,6 +36,8 @@ public final class AppEnvironment {
     public let session: SessionStore
     public let review: ReviewStore
     public let verification: VerificationCoordinator
+    public let mistakeRepository: MistakeRepository
+    public let classification: MistakeCoordinator
 
     /// Populated by `runLaunchChecks()`. Drives the recovery screen (S20).
     public private(set) var launchReport: LaunchReport?
@@ -94,6 +96,22 @@ public final class AppEnvironment {
             verification?.drainInBackground()
         }
 
+        let mistakeRepository = MistakeRepository(database: database, undo: undo,
+                                                  events: events, clock: clock)
+        self.mistakeRepository = mistakeRepository
+        let classification = MistakeCoordinator(
+            sessions: sessionRepository, items: itemRepository, mistakes: mistakeRepository,
+            knowledge: repository, ai: ai)
+        self.classification = classification
+        // The one production caller of mistake classification (`FR-MIS-01`). Queued after a
+        // wrong answer is durable and worked in the background — never in the answer path,
+        // where a 6.6 s p50 would sit between the answer and its explanation.
+        self.session.onWrongAnswer = { [weak classification] attemptID, itemID, conceptID, skillID in
+            await classification?.enqueue(attemptID: attemptID, itemID: itemID,
+                                          conceptID: conceptID, skillID: skillID)
+            classification?.drainInBackground()
+        }
+
         let review = ReviewStore(cards: cardRepository, knowledge: repository, ai: ai,
                                  clock: clock)
         self.review = review
@@ -143,6 +161,10 @@ public final class AppEnvironment {
         // Registered before the first drain, or every queued job is marked dead for want of
         // a handler — which is what an unregistered queue does to work it is holding.
         await verification.register()
+        // Same reasoning, and it has to happen at launch rather than on the first wrong
+        // answer: jobs queued by a previous session are already sitting in the table, and
+        // `drain` marks a job dead when no handler is registered for its capability.
+        await classification.register()
         verification.drainInBackground()
     }
 

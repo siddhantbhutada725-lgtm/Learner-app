@@ -98,15 +98,24 @@ public final class VerificationCoordinator {
     }
 
     /// Works the queue without blocking anything.
+    ///
+    /// **The handle is cleared when the drain finishes.** The guard this used to carry —
+    /// start only if the task is nil or cancelled — never becomes true again once a drain
+    /// completes normally, so every later call returned immediately and the queue stopped
+    /// being worked. `onItemsGenerated` fires after every generated batch, so verification
+    /// was only ever running for the first one in a session. Found while wiring the mistake
+    /// classifier, which has the same shape; `MistakeClassificationTests`
+    /// `laterWrongAnswersAreAlsoClassified` is the test that names the failure.
     public func drainInBackground() {
-        guard drainTask == nil || drainTask?.isCancelled == true else { return }
-        drainTask = Task { [ai, logger] in
+        guard drainTask == nil else { return }
+        drainTask = Task { [weak self, ai, logger] in
             let outcome = await ai.jobs.drain()
             if outcome.succeeded > 0 || outcome.failed > 0 {
                 logger.info("""
                     verification drain: \(outcome.succeeded) done, \(outcome.failed) deferred
                     """)
             }
+            self?.drainTask = nil
         }
     }
 

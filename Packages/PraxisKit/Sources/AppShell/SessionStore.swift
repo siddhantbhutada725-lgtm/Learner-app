@@ -100,6 +100,15 @@ public final class SessionStore {
     /// composition root to queue background verification (`docs/08 § 7`).
     public var onItemsGenerated: (@MainActor (Int64) async -> Void)?
 
+    /// Called after a wrong answer is durable, with everything needed to interpret it later
+    /// (`FR-MIS-01`). Wired by the composition root to queue background classification.
+    ///
+    /// A callback rather than a direct dependency, for the same reason as the two above: the
+    /// mistake ledger is not part of the session loop, and `SessionStore` reaching into it
+    /// would put a six-second model call one `await` away from the answer path.
+    public var onWrongAnswer: (@MainActor (_ attemptID: Int64, _ itemID: Int64,
+                                           _ conceptID: Int64?, _ skillID: Int64) async -> Void)?
+
     /// The background pool warm-up for whatever Today is currently offering. Cancelled and
     /// replaced when Today reloads, so switching skills doesn't leave batches generating for
     /// a plan nobody is going to run.
@@ -757,6 +766,12 @@ public final class SessionStore {
             }
             state.theta = outcome.learnerTheta
             state.thetaSE = outcome.learnerSE
+        }
+
+        // After the attempt is durable, never before, and never awaited on the way to the
+        // screen: the classifier is a background job (`FR-MIS-01`).
+        if !isCorrect, let attemptID = state.lastAttemptID {
+            await onWrongAnswer?(attemptID, loaded.id, loaded.conceptIDs.first, state.skillID)
         }
 
         state.streak.record(correct: isCorrect)

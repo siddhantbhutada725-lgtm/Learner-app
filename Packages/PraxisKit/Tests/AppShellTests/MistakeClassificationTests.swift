@@ -1,0 +1,232 @@
+import Testing
+import Foundation
+import GRDB
+import LearningCore
+import Persistence
+import AIKit
+import FeatureSession
+@testable import AppShell
+
+/// `FR-MIS-01` end to end, through the real composition root.
+///
+/// The capability, the heuristic and the repository are all unit-tested elsewhere. **What is
+/// not tested anywhere else is that answering a question wrong causes any of them to run** —
+/// which is the exact failure this repo has now shipped four times: a thing built, tested,
+/// and called from nowhere. So these assertions read the `mistake` table after driving
+/// `SessionStore` the way the UI does, and unwiring `onWrongAnswer` fails them.
+@Suite("Mistake classification (integration)", .serialized)
+@MainActor
+struct MistakeClassificationTests {
+
+    /// Answers with a fixed, well-formed classification, and counts how often it was asked.
+    private actor Classifier: ModelProvider {
+        nonisolated let kind: ProviderKind = .ollama
+        private(set) var calls = 0
+
+        func availableModels() async throws -> [String] { ["local-model"] }
+        func health() async -> ProviderHealth { ProviderHealth(isReachable: true) }
+
+        func complete(_ request: CompletionRequest) async throws -> CompletionResponse {
+            calls += 1
+            return CompletionResponse(
+                text: #"{"category":"misread","summary":"answered the average case when the question asked for the worst","why":"read past the word worst"}"#,
+                usage: TokenUsage(input: 10, output: 10), modelID: request.model)
+        }
+    }
+
+    private struct Factory: ProviderFactory {
+        let classifier: Classifier
+        func provider(for model: ModelDescriptor) throws -> any ModelProvider { classifier }
+    }
+
+    private struct Harness {
+        let environment: AppEnvironment
+        let classifier: Classifier
+        let skillID: Int64
+        @MainActor func cleanUp() {
+            try? FileManager.default.removeItem(at: environment.paths.root)
+        }
+    }
+
+    private func harness() async throws -> Harness {
+        let classifier = Classifier()
+        let environment = try AppEnvironment.temporary(factory: Factory(classifier: classifier))
+        installPrompts(into: environment)
+
+        // A temporary environment has an empty catalogue, so routing has nothing to resolve
+        // and every call fails before reaching the classifier.
+        _ = try await environment.ai.catalogue.addProvider(.init(
+            kind: .ollama, displayName: "Ollama",
+            models: [.init(modelID: "local-model", tier: .local, contextTokens: 32_768)]))
+
+        let domains = try await environment.repository.domains()
+        let skillID = try await environment.repository.createSkill(domainID: domains[0].id,
+                                                                   name: "DSA")
+        var conceptIDs: [Int64] = []
+        for name in ["Arrays", "Sorting"] {
+            conceptIDs.append(try await environment.repository.createConcept(
+                skillID: skillID, name: name, summary: "about \(name)"))
+        }
+
+        var drafts: [ItemRepository.Draft] = []
+        for conceptID in conceptIDs {
+            for index in 0..<6 {
+                drafts.append(ItemRepository.Draft(
+                    item: Item(id: 0, uuid: UUID(), skillID: skillID, kind: .mcq,
+                               difficulty: .medium, eloRating: 1000 + Double(index) * 60,
+                               prompt: "Question \(conceptID)-\(index)",
+                               explanation: "because", verification: .crossModel),
+                    options: [ItemOption(sortOrder: 0, body: "right", isCorrect: true),
+                              ItemOption(sortOrder: 1, body: "wrong",
+                                         rationale: "a tempting mistake")],
+                    conceptIDs: [conceptID]))
+            }
+        }
+        try await environment.itemRepository.insert(drafts)
+
+        // The composition root does this at launch. Without it every queued job is marked
+        // dead on the first drain for want of a handler.
+        await environment.classification.register()
+        return Harness(environment: environment, classifier: classifier, skillID: skillID)
+    }
+
+    /// `AppEnvironment` resolves bundled prompts from `Bundle.main`, which under a test
+    /// runner is the runner. Without this the capability fails while *loading the prompt*
+    /// rather than while classifying, and the assertions pass for the wrong reason.
+    private func installPrompts(into environment: AppEnvironment) {
+        let source = URL(filePath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appending(path: "prompts/capabilities")
+        let destination = environment.paths.prompts
+        try? FileManager.default.createDirectory(at: destination,
+                                                 withIntermediateDirectories: true)
+        for file in (try? FileManager.default.contentsOfDirectory(atPath: source.path)) ?? [] {
+            try? FileManager.default.copyItem(at: source.appending(path: file),
+                                              to: destination.appending(path: file))
+        }
+    }
+
+    private func toFirstQuestion(_ h: Harness) async {
+        while case .learn? = h.environment.session.screen?.stage {
+            await h.environment.session.advance()
+        }
+    }
+
+    @discardableResult
+    private func answer(_ h: Harness, correct: Bool) async -> Bool {
+        guard case .question(let question)? = h.environment.session.screen?.stage
+        else { return false }
+        let option = question.options.first { correct ? $0.body == "right" : $0.body == "wrong" }
+        await h.environment.session.answer(option: option?.id, text: "my answer")
+        return true
+    }
+
+    private func mistakeRows(_ h: Harness) async throws -> [(category: String, by: String?)] {
+        try await h.environment.database.read { db in
+            try Row.fetchAll(db, sql: """
+                SELECT category, classified_by FROM mistake ORDER BY id
+                """).map { (category: $0["category"], by: $0["classified_by"]) }
+        }
+    }
+
+    private func queuedClassifications(_ h: Harness) async throws -> Int {
+        try await h.environment.database.read { db in
+            try Int.fetchOne(db, sql:
+                "SELECT COUNT(*) FROM ai_job WHERE capability = 'classify_mistake'") ?? 0
+        }
+    }
+
+    // MARK: -
+
+    @Test("A wrong answer produces a classified mistake")
+    func wrongAnswerIsClassified() async throws {
+        let h = try await harness(); defer { h.cleanUp() }
+        await h.environment.session.start(skillID: h.skillID, minutes: 25, skillName: "DSA")
+        await toFirstQuestion(h)
+        await answer(h, correct: false)
+        await h.environment.classification.awaitDrain()
+
+        let rows = try await mistakeRows(h)
+        #expect(rows.count == 1)
+        #expect(rows.first?.category == "misread")
+        #expect(rows.first?.by == "local-model")
+    }
+
+    @Test("A correct answer is not filed as a mistake")
+    func correctAnswerFilesNothing() async throws {
+        let h = try await harness(); defer { h.cleanUp() }
+        await h.environment.session.start(skillID: h.skillID, minutes: 25, skillName: "DSA")
+        await toFirstQuestion(h)
+        await answer(h, correct: true)
+        await h.environment.classification.awaitDrain()
+
+        #expect(try await mistakeRows(h).isEmpty)
+        // Not `classifier.calls == 0`: the scripted factory serves every capability, so a
+        // call count also picks up item generation and would pass for the wrong reason.
+        // The claim is that nothing was *queued for classification*.
+        #expect(try await queuedClassifications(h) == 0)
+    }
+
+    /// The bug the drain handle was hiding. The obvious guard — start a drain only when the
+    /// task is nil or cancelled — never becomes true again after one completes, so wrong
+    /// answers made later in a session were queued and then never worked.
+    @Test("Wrong answers later in a session are classified too, not just the first")
+    func laterWrongAnswersAreAlsoClassified() async throws {
+        let h = try await harness(); defer { h.cleanUp() }
+        await h.environment.session.start(skillID: h.skillID, minutes: 25, skillName: "DSA")
+
+        var wrong = 0
+        for _ in 0..<12 {
+            switch h.environment.session.screen?.stage {
+            case .question:
+                await answer(h, correct: false)
+                wrong += 1
+                // Drain between answers, exactly as the app does after each one.
+                await h.environment.classification.awaitDrain()
+            case .learn, .feedback:
+                await h.environment.session.advance()
+            default:
+                break
+            }
+            if wrong == 3 { break }
+        }
+        await h.environment.classification.awaitDrain()
+
+        #expect(wrong == 3)
+        #expect(try await mistakeRows(h).count == 3)
+    }
+
+    /// One interpretation per attempt, enforced by the idempotency key and the unique index
+    /// together. A re-drain must not file a second reading of the same wrong answer.
+    @Test("Draining twice does not file the same mistake twice")
+    func drainingTwiceIsIdempotent() async throws {
+        let h = try await harness(); defer { h.cleanUp() }
+        await h.environment.session.start(skillID: h.skillID, minutes: 25, skillName: "DSA")
+        await toFirstQuestion(h)
+        await answer(h, correct: false)
+        await h.environment.classification.awaitDrain()
+
+        h.environment.classification.drainInBackground()
+        await h.environment.classification.awaitDrain()
+
+        #expect(try await mistakeRows(h).count == 1)
+    }
+
+    /// The classification must not be on the path to the screen. If it were, a 6.6 s p50
+    /// would sit between answering and seeing the explanation.
+    @Test("Feedback is on screen before the classifier has been asked anything")
+    func classificationNeverBlocksTheLoop() async throws {
+        let h = try await harness(); defer { h.cleanUp() }
+        await h.environment.session.start(skillID: h.skillID, minutes: 25, skillName: "DSA")
+        await toFirstQuestion(h)
+        await answer(h, correct: false)
+
+        // Feedback is up, and the job is queued rather than done.
+        guard case .feedback? = h.environment.session.screen?.stage else {
+            Issue.record("expected feedback immediately after answering"); return
+        }
+        #expect(try await queuedClassifications(h) == 1)
+    }
+}
