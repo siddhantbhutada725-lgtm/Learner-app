@@ -178,6 +178,51 @@ skill*. Edge quality, not concept naming, is the thing to evaluate. An eval set 
 `generate_concept_graph` should score **edge density and edge direction**, not whether the
 concept names look plausible.
 
+
+### Measured, M6 (18 Aug 2026) — half the batches were never the model's fault
+
+Every generation measurement so far has reported a parse rate around **50%**: v1 scored 50%
+across 12 batches, v2 46% across 13. The recorded conclusion was that `qwen3:8b` "writes
+broken JSON about half the time", and the local salvage in `OutputValidator` plus the repair
+pass were built to live with it.
+
+**It is not a model limitation. It is an unused feature.** Ollama accepts a JSON schema in
+its `format` field and constrains sampling to that grammar. Measured on `generate_session_items_v2`,
+three concepts, same model, same prompt, same options:
+
+| | parse |
+|---|---|
+| as the app sends it | **1 / 3** |
+| identical request with `format` | **3 / 3**, 7 items each |
+
+Three per arm is a small sample and this file is emphatic about not reading those. The claim
+here does not rest on the sample: with `format` set, the sampler cannot emit a token that
+breaks the grammar, so malformed JSON is impossible **by construction** rather than merely
+less frequent. What the sample shows is that nothing else broke when it was switched on —
+item counts and latency were unchanged (209–256 s against 153–397 s).
+
+**The plumbing has existed since M2 and nothing uses it.** `CompletionRequest.jsonSchema`
+flows through `ProviderDispatcher` (gated on `model.supportsJSONSchema`) into
+`OllamaProvider.body`, which sets `format`. No capability passes a schema, and
+`supports_json_schema` defaults to `0` in `v003`, so the gate is shut on both sides. This is
+the M4 lesson a fifth time: built, plumbed, tested, never wired.
+
+Two full bodies were captured for the first time, because `notJSON` truncates its payload to
+200 characters and nobody had seen one end to end. Both failures are ordinary:
+
+- a **trailing comma** before `}` — the kind `OutputValidator.salvaged` already repairs;
+- output ending at char 5444 of 5444 with the outer object never closed, at 1,173 output
+  tokens against a 4,096 ceiling — the model stopping early, not a budget exhausted.
+
+**What is not yet measured is whether item quality survives the constraint.** Parse is
+settled; variety, difficulty calibration and distractor quality under grammar constraint are
+not, and switching this on for every capability without measuring them would repeat the
+error this section exists to warn about. The eval to settle it:
+
+```bash
+Tools/run-evals --capability generate_session_items --models qwen3:8b --repeat 3
+```
+
 ### R4 — The novelty wears off · L4 × I4 = **16**
 
 Learning-tool enthusiasm has a half-life. Week 1 is exciting; week 7 is a chore. This is a

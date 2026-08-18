@@ -1,0 +1,21 @@
+  BAD generate_session_items_v2-raw-hash-tables: Expecting property name enclosed in double quotes at char 2642/8242 (1837 tok, 397s)
+      …'"This is correct. Hash collisions are handled by chaining or open addressing, but the code doesn’t show that.",\n        },\n        {\n          "body": "It uses a string as a key.",\n          "rationale": "This is not an issue. Strings are v'…
+  BAD generate_session_items_v2-raw-binary-search: Expecting ',' delimiter at char 5444/5444 (1173 tok, 153s)
+      …'value in a sorted array, as it reduces the search space by half at each step, leading to logarithmic time complexity."}]'…
+  OK  generate_session_items_v2-raw-dynamic-programming: parses (1615 tok, 186s, 7 items)
+  OK  generate_session_items_v2-format-hash-tables: parses (1930 tok, 256s, 7 items)
+  OK  generate_session_items_v2-format-binary-search: parses (1633 tok, 209s, 7 items)
+  OK  generate_session_items_v2-format-dynamic-programming: parses (1933 tok, 235s, 7 items)
+
+[exited with code 0]
+
+Ollama /api/chat, qwen3:8b, prompt generate_session_items_v2, temperature 0.5,
+num_predict 4096, num_ctx 8192, think:false. The "format" arm sets Ollama's `format`
+field to the Payload JSON schema; the "raw" arm is what the app sends today.
+
+raw     1/3 parse
+format  3/3 parse, 7 items each
+
+Raw parse is measured on the model's literal output, before OutputValidator's salvage
+and repair pass — so it is not the same number as the eval harness reports.
+See docs/17 § R3, "Measured, M6".
