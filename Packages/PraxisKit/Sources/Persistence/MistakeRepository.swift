@@ -174,6 +174,29 @@ public actor MistakeRepository {
         }
     }
 
+    /// Wrong answers with no mistake row against them, since a cutoff.
+    ///
+    /// The count S08 needs to avoid reading as a complete record: `MistakeClassifier`
+    /// declines rather than guessing, so the ledger is systematically shorter than the list
+    /// of wrong answers.
+    ///
+    /// Counted from `attempt` rather than inferred from a difference of totals — an attempt
+    /// can lose its mistake to a dismissal, and dismissing something is not the same as
+    /// never having been able to categorise it.
+    public func unclassifiedCount(skillID: Int64? = nil, since: Timestamp) async throws -> Int {
+        try await database.read { db in
+            var sql = """
+                SELECT COUNT(*) FROM attempt a
+                  JOIN item i ON i.id = a.item_id
+                 WHERE a.is_correct = 0 AND a.created_at >= ?
+                   AND NOT EXISTS (SELECT 1 FROM mistake m WHERE m.attempt_id = a.id)
+                """
+            var arguments: StatementArguments = [since.millis]
+            if let skillID { sql += " AND i.skill_id = ?"; arguments += [skillID] }
+            return try Int.fetchOne(db, sql: sql, arguments: arguments) ?? 0
+        }
+    }
+
     // MARK: - Patterns
 
     /// Stores a cluster as a pattern and attaches its members.

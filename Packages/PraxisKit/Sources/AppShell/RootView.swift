@@ -9,6 +9,7 @@ import FeaturePlan
 import FeatureChat
 import FeatureSession
 import FeatureReview
+import FeatureMistakes
 
 /// The window. A standard three-column split view; session mode will take the window over
 /// entirely in M4 (`docs/05-screens-and-wireframes.md §1`).
@@ -239,6 +240,19 @@ public struct RootView: View {
             ChatView(model: environment.chat.model(for: conversationID),
                      onSend: { text in Task { await environment.chat.send(text) } },
                      onClearContext: { environment.chat.clearContext() })
+
+        case .mistakes:
+            MistakesView(
+                model: environment.mistakes.screen,
+                onOpenPattern: { router.show(.mistakePattern($0)) },
+                onRecategorise: { mistakeID, category in
+                    Task { await environment.mistakes.recategorise(mistakeID: mistakeID,
+                                                                   as: category) }
+                },
+                onDismiss: { mistakeID in
+                    Task { await environment.mistakes.dismiss(mistakeID: mistakeID) }
+                })
+                .task { await environment.mistakes.load() }
 
         default:
             ContentUnavailableView(

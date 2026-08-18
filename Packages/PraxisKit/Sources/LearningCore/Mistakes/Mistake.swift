@@ -27,6 +27,13 @@ public enum MistakeCategory: String, Sendable, Equatable, CaseIterable, Codable 
     /// `FR-LMD-06` forbids surfacing inferences about the person as statements of fact.
     /// These describe the *answer*, not the answerer: "this was a slip" rather than
     /// "you are careless".
+    /// The taxonomy word, for a legend or a filter. `label` is the learner-facing phrasing;
+    /// this is the name of the category itself, with the underscore that only the database
+    /// needs taken out — `time_management` is a column value, not something to show anyone.
+    public var displayName: String {
+        rawValue.replacingOccurrences(of: "_", with: " ")
+    }
+
     public var label: String {
         switch self {
         case .conceptual: "the idea underneath"

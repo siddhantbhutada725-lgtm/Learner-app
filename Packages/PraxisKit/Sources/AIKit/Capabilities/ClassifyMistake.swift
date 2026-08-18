@@ -143,13 +143,38 @@ public struct MistakeClassifier: Sendable {
         guard let category = heuristic.classify(signals) else { throw Failure.notClassifiable }
         return Classification(
             category: category,
-            // Deliberately says what it is: a reading of timing and confidence, by something
-            // that never saw the answer. A summary here that imitated the model's ("treated
-            // X as if it were Y") would be a fabrication, and it would cluster.
-            summary: "\(category.label) — inferred from how it was answered, not from what "
-                   + "was written",
+            // **The evidence, not the verdict restated.** A summary here that imitated the
+            // model's ("treated X as if it were Y") would be a fabrication — nothing read
+            // the answer. Naming the category again would be worse than useless: S08 already
+            // shows it in a picker and tags the row "from timing", so a summary that said
+            // "careless — inferred from how it was answered" put the same word on screen
+            // three times and added nothing. Stating the two numbers the verdict rests on
+            // is the one thing this path actually knows.
+            summary: Self.evidence(signals),
             why: nil, fix: nil,
             source: .heuristic(reason: reason))
+    }
+
+    /// What was observed, in the learner's own terms. Never empty: `classify` rejects an
+    /// empty summary from the model and must not produce one itself.
+    static func evidence(_ signals: MistakeHeuristic.Signals) -> String {
+        var parts: [String] = []
+        if signals.wasAbandoned {
+            parts.append("Left blank")
+        } else if let ratio = signals.latencyRatio {
+            let seconds = Int(signals.latencySeconds.rounded())
+            let median = Int(signals.medianSeconds.rounded())
+            let pace = ratio < 1 ? "faster than" : ratio > 1 ? "slower than" : "level with"
+            parts.append("Answered in \(seconds)s, \(pace) your \(median)s median")
+        } else {
+            parts.append("Answered with no history to compare against")
+        }
+        if let confidence = signals.confidence {
+            parts.append("marked \(confidence)/5 confident")
+        }
+        if !signals.isEstablished { parts.append("on material you have not practised") }
+        else if signals.hasPriorSuccess { parts.append("on something you have had right before") }
+        return parts.joined(separator: ", ") + "."
     }
 
     private static func cleaned(_ text: String?) -> String? {

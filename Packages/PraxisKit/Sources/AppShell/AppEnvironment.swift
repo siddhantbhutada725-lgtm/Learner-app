@@ -38,6 +38,7 @@ public final class AppEnvironment {
     public let verification: VerificationCoordinator
     public let mistakeRepository: MistakeRepository
     public let classification: MistakeCoordinator
+    public let mistakes: MistakeStore
 
     /// Populated by `runLaunchChecks()`. Drives the recovery screen (S20).
     public private(set) var launchReport: LaunchReport?
@@ -103,6 +104,8 @@ public final class AppEnvironment {
             sessions: sessionRepository, items: itemRepository, mistakes: mistakeRepository,
             knowledge: repository, ai: ai)
         self.classification = classification
+        self.mistakes = MistakeStore(mistakes: mistakeRepository,
+                                     knowledge: repository, clock: clock)
         // The one production caller of mistake classification (`FR-MIS-01`). Queued after a
         // wrong answer is durable and worked in the background — never in the answer path,
         // where a 6.6 s p50 would sit between the answer and its explanation.

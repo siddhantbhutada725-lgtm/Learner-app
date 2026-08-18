@@ -101,17 +101,36 @@ struct ClassifyMistakeTests {
         #expect(result.isApproximate)
     }
 
-    /// A heuristic verdict must not read like a model's. "Treated X as if it were Y" from
-    /// something that never saw the answer is a fabrication, and it would cluster with real
-    /// summaries as though it were evidence.
-    @Test("A heuristic summary says it is inferred from behaviour, not from the answer")
-    func heuristicSummaryIsHonest() async throws {
+    /// A heuristic verdict must not read like a model's — "treated X as if it were Y" from
+    /// something that never saw the answer is a fabrication. It must not restate the
+    /// category either: S08 shows that in a picker and tags the row "from timing", so a
+    /// summary naming it again puts the same word on screen three times. What it can
+    /// honestly say is the evidence.
+    @Test("A heuristic summary states the evidence rather than restating the category")
+    func heuristicSummaryIsEvidence() async throws {
         let h = try await SharedHarness.make(local: [.failure(.timeout)])
         defer { h.cleanUp() }
 
-        let result = try await classify(h, signals: signals(latency: 5, confidence: 5,
-                                                            established: true))
-        #expect(result.summary.contains("not from what was written"))
+        let result = try await classify(h, signals: signals(latency: 5, median: 50,
+                                                            confidence: 5, established: true))
+        #expect(result.category == .careless)
+        #expect(result.summary.contains("5s"))
+        #expect(result.summary.contains("50s median"))
+        #expect(result.summary.contains("5/5 confident"))
+        // The word the picker already shows.
+        #expect(!result.summary.lowercased().contains("careless"))
+        #expect(!result.summary.isEmpty)
+    }
+
+    @Test("An abandoned answer says so rather than quoting a latency")
+    func abandonedEvidence() async throws {
+        let h = try await SharedHarness.make(local: [.failure(.timeout)])
+        defer { h.cleanUp() }
+
+        let result = try await classify(h, signals: signals(latency: 300, median: 60,
+                                                            confidence: 1, abandoned: true))
+        #expect(result.category == .timeManagement)
+        #expect(result.summary.hasPrefix("Left blank"))
     }
 
     @Test("An empty summary is refused even when the category is valid")

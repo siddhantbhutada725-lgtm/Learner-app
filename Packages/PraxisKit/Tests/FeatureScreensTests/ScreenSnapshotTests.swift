@@ -5,6 +5,7 @@ import LearningCore
 @testable import FeatureToday
 @testable import FeatureSession
 @testable import FeatureReview
+@testable import FeatureMistakes
 
 /// Renders screens to PNG so they can be **looked at**.
 ///
@@ -190,6 +191,80 @@ struct ScreenSnapshotTests {
                                       leechCount: 1)
         try snapshot(ReviewView(model: model, onReveal: {}, onRate: { _ in }, onExit: {}),
                      name: "S07-review-asking")
+    }
+
+    // MARK: - S08 Mistakes
+
+    @Test("S08 Mistakes — patterns, categories and recent, with the honest caveats")
+    func mistakes() throws {
+        let model = MistakesScreenModel(
+            windowLabel: "All skills · last 90 days",
+            patterns: [
+                .init(id: 1, label: "Off-by-one in loop bounds", category: .procedural,
+                      occurrences: 9, trend: .worsening, trendSampleSize: 9,
+                      skillName: "DSA", firstSeenLabel: "3 Jun", lastSeenLabel: "2 days ago",
+                      weekly: [1, 1, 2, 3, 5, 7]),
+                .init(id: 2, label: "Treats the average case as a guarantee",
+                      category: .conceptual, occurrences: 6, trend: .flat,
+                      trendSampleSize: 6, skillName: "DSA",
+                      firstSeenLabel: "21 Jun", lastSeenLabel: "4 hours ago",
+                      weekly: [2, 1, 1, 2, 1, 1]),
+                // The one that must not show an arrow (`FR-MIS-06`).
+                .init(id: 3, label: "Misreading constraint bounds", category: .misread,
+                      occurrences: 3, trend: .unknown, trendSampleSize: 3,
+                      skillName: "DSA", firstSeenLabel: "2 Aug", lastSeenLabel: "yesterday"),
+            ],
+            categoryCounts: [
+                .init(category: .conceptual, count: 34),
+                .init(category: .procedural, count: 22),
+                .init(category: .careless, count: 17),
+                .init(category: .recall, count: 11),
+                .init(category: .misread, count: 8),
+                .init(category: .timeManagement, count: 5),
+            ],
+            recent: [
+                .init(id: 10, summary: "Answered O(n log n) for the worst case of quicksort",
+                      category: .misread, conceptName: "Quicksort",
+                      whenLabel: "2 hours ago", isApproximate: false),
+                .init(id: 11, summary: "Answered in 6s, faster than your 45s median, "
+                                     + "marked 5/5 confident.",
+                      category: .careless, conceptName: "Hash Tables",
+                      whenLabel: "yesterday", isApproximate: true),
+                .init(id: 12, summary: "Confused stability with in-place sorting",
+                      category: .conceptual, conceptName: "Sorting",
+                      whenLabel: "2 days ago", isApproximate: false, isUserSet: true),
+            ],
+            unclassifiedCount: 7)
+        try snapshot(MistakesView(model: model), name: "S08-mistakes")
+    }
+
+    /// What the screen actually looks like on this machine today: no vectoriser, so no
+    /// patterns, and every category from timing rather than from reading the answer.
+    @Test("S08 Mistakes — no clustering yet, everything approximate")
+    func mistakesDegraded() throws {
+        let model = MistakesScreenModel(
+            windowLabel: "DSA · last 30 days",
+            recent: [
+                .init(id: 20, summary: "Answered in 6s, faster than your 45s median, "
+                                     + "marked 5/5 confident.",
+                      category: .careless, conceptName: "Binary Search",
+                      whenLabel: "10 minutes ago", isApproximate: true),
+                .init(id: 21, summary: "Answered in 14s, faster than your 60s median, "
+                                     + "marked 5/5 confident, on material you have not "
+                                     + "practised.",
+                      category: .overconfidence, conceptName: "Dynamic Programming",
+                      whenLabel: "an hour ago", isApproximate: true),
+            ],
+            unclassifiedCount: 4,
+            clusteringUnavailable: "Grouping mistakes into patterns isn't running yet, so "
+                                 + "repeats aren't collected here.")
+        try snapshot(MistakesView(model: model), name: "S08-mistakes-degraded")
+    }
+
+    @Test("S08 Mistakes — the empty state")
+    func mistakesEmpty() throws {
+        try snapshot(MistakesView(model: MistakesScreenModel(windowLabel: "All skills")),
+                     name: "S08-mistakes-empty")
     }
 
     // MARK: - Rendering

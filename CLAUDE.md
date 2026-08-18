@@ -27,8 +27,21 @@ accuracy, and prints a confusion matrix and a warning when over half of all answ
 label. On a conceptual-heavy set the constant-answer behaviour below would have scored well
 under micro accuracy, which would have been measuring the class balance.
 
-**Still to build:** the lexical vectoriser ADR-024 calls for · wiring `MistakeClassifier`
-into the session loop · S08 Mistakes · S09 Pattern Detail · S11 Learner Model.
+**Still to build:** the lexical vectoriser ADR-024 calls for · S09 Pattern Detail ·
+S11 Learner Model.
+
+**S08 Mistakes is built** (`FeatureMistakes`, target 28), with `MistakeStore` behind it and a
+`RootView` branch. Its whole design problem is that most of what it shows is uncertain, so
+two counts are computed that the wireframe never mentions: how many rows rest on timing
+alone, and **how many wrong answers produced no row at all**. The classifier declines rather
+than guessing, so the ledger is systematically shorter than the list of wrong answers — a
+screen that did not say so would read as a complete record of your errors while being a
+partial one. Both caveats sit above the fold; burying them under a scroll defeats saying them.
+
+**One gap, stated rather than papered over:** deleting the `case .mistakes:` branch from
+`RootView` fails no test. The store→model path is covered and the last hop is not —
+`detail(for:)` is private and `FeatureScreensTests` cannot import `AppShell`. Verified by
+inspection only, and it is the same class of bug this repo has shipped four times.
 
 **Two rules in `MistakeRepository` are not in the schema, because SQLite cannot express
 either.** `FR-MIS-08` (a learner's recategorisation is sticky) needs the row's current

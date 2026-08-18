@@ -154,6 +154,45 @@ struct MistakeClassificationTests {
         #expect(rows.first?.by == "local-model")
     }
 
+    /// S08 is built from the ledger, so the screen and the wiring have to be checked
+    /// together: a store that reads an empty table looks identical to one that is not wired.
+    @Test("S08 shows the mistake the session just recorded, and counts what was left out")
+    func screenReflectsTheLedger() async throws {
+        let h = try await harness(); defer { h.cleanUp() }
+        await h.environment.session.start(skillID: h.skillID, minutes: 25, skillName: "DSA")
+        await toFirstQuestion(h)
+        await answer(h, correct: false)
+        await h.environment.classification.awaitDrain()
+
+        await h.environment.mistakes.load()
+        let screen = h.environment.mistakes.screen
+        #expect(screen?.recent.count == 1)
+        #expect(screen?.recent.first?.category == .misread)
+        // A model read this one, so it must not be marked as inferred from timing.
+        #expect(screen?.recent.first?.isApproximate == false)
+        #expect(screen?.unclassifiedCount == 0)
+        // No vectoriser yet, so an empty PATTERNS section must say why (ADR-024).
+        #expect(screen?.clusteringUnavailable != nil)
+    }
+
+    /// The count that stops S08 reading as a complete record of your errors.
+    @Test("A wrong answer that could not be categorised is counted, not silently dropped")
+    func unclassifiedIsCounted() async throws {
+        let h = try await harness(); defer { h.cleanUp() }
+        await h.environment.session.start(skillID: h.skillID, minutes: 25, skillName: "DSA")
+        await toFirstQuestion(h)
+        await answer(h, correct: false)
+        // Drained *without* registering, so the job cannot produce a row — standing in for
+        // the classifier declining, which is the common outcome on this machine.
+        await h.environment.mistakes.load()
+
+        let screen = h.environment.mistakes.screen
+        #expect(screen?.recent.isEmpty == true)
+        #expect(screen?.unclassifiedCount == 1)
+        #expect(screen?.unclassifiedNotice != nil)
+        #expect(screen?.isEmpty == false)
+    }
+
     @Test("A correct answer is not filed as a mistake")
     func correctAnswerFilesNothing() async throws {
         let h = try await harness(); defer { h.cleanUp() }
