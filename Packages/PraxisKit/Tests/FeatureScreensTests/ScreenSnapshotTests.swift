@@ -6,6 +6,7 @@ import LearningCore
 @testable import FeatureSession
 @testable import FeatureReview
 @testable import FeatureMistakes
+@testable import FeatureLearnerModel
 
 /// Renders screens to PNG so they can be **looked at**.
 ///
@@ -347,6 +348,56 @@ struct ScreenSnapshotTests {
     @Test("S09 Pattern Detail — a pattern that is no longer there")
     func patternMissing() throws {
         try snapshot(PatternDetailView(model: nil), name: "S09-pattern-missing")
+    }
+
+    // MARK: - S11 Learner Model
+
+    private func trait(_ id: Int64, _ name: String, _ value: String, _ confidence: Double,
+                       n: Int, source: LearnerTrait.Source = .observed,
+                       pinned: Bool = false, was: Double? = nil,
+                       evidence: String?) -> LearnerModelScreenModel.Trait {
+        .init(id: id, name: name, value: value, confidence: confidence,
+              confidenceBeforeDecay: was, evidenceCount: n, source: source,
+              isPinned: pinned, latestEvidence: evidence, updatedLabel: "3 Jun")
+    }
+
+    @Test("S11 Learner Model — beliefs grouped by what they are doing")
+    func learnerModel() throws {
+        let model = LearnerModelScreenModel(
+            inUse: [
+                trait(1, "Concrete code before abstract theory", "yes", 0.83, n: 41,
+                      source: .userStated, pinned: true,
+                      evidence: "You skipped the theory-first explanation in 28 of 41 sessions."),
+                trait(2, "Prefers 20–30 minute sessions", "25 min", 0.74, n: 63,
+                      evidence: "Sessions past 32 minutes are abandoned about a third of the time."),
+                trait(3, "Peak hour", "09:00–11:30", 0.71, n: 88,
+                      evidence: "Accuracy 84% inside this window against 71% outside it."),
+            ],
+            belowThreshold: [
+                // Held on very little, and the row has to say so rather than looking like
+                // the ones above it.
+                trait(4, "Weekend sessions get abandoned", "yes", 0.34, n: 3,
+                      evidence: "Two of three weekend sessions ended early."),
+                trait(5, "Analogies help", "yes", 0.44, n: 18,
+                      evidence: "You asked for a different explanation 7 times; 5 were analogies."),
+            ],
+            fading: [
+                trait(6, "Rushes the last items of a session", "yes", 0.31, n: 27,
+                      was: 0.58,
+                      evidence: "Last-three-item accuracy was 12 points below the session mean."),
+            ],
+            injectionUnavailable: "None of this is reaching the model yet — personalising "
+                                + "prompts from these beliefs isn't wired up. They are "
+                                + "recorded and shown, and that is all.")
+        try snapshot(LearnerModelView(model: model), name: "S11-learner-model")
+    }
+
+    /// The state on a machine that has just started: nothing concluded, which is a good
+    /// state rather than a broken one.
+    @Test("S11 Learner Model — nothing concluded yet")
+    func learnerModelEmpty() throws {
+        try snapshot(LearnerModelView(model: LearnerModelScreenModel()),
+                     name: "S11-learner-model-empty")
     }
 
     // MARK: - Rendering

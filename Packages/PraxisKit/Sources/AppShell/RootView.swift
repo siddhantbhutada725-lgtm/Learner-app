@@ -10,6 +10,7 @@ import FeatureChat
 import FeatureSession
 import FeatureReview
 import FeatureMistakes
+import FeatureLearnerModel
 
 /// The window. A standard three-column split view; session mode will take the window over
 /// entirely in M4 (`docs/05-screens-and-wireframes.md §1`).
@@ -272,6 +273,17 @@ public struct RootView: View {
                 })
                 .task(id: patternID) { await environment.mistakes.loadPattern(id: patternID) }
 
+        case .learnerModel:
+            LearnerModelView(
+                model: environment.learnerModel.screen,
+                onPin: { traitID, pinned in
+                    Task { await environment.learnerModel.setPinned(traitID: traitID, pinned) }
+                },
+                onForget: { traitID in
+                    Task { await environment.learnerModel.forget(traitID: traitID) }
+                })
+                .task { await environment.learnerModel.load() }
+
         default:
             ContentUnavailableView(
                 "Not built yet",
@@ -318,6 +330,8 @@ private struct Sidebar: View {
             Section {
                 Label("Library", systemImage: "books.vertical").tag(Destination.library)
                 Label("Insights", systemImage: "chart.xyaxis.line").tag(Destination.insights)
+                Label("What I've learned about you", systemImage: "person.text.rectangle")
+                    .tag(Destination.learnerModel)
                 Label("Settings", systemImage: "gearshape")
                     .tag(Destination.settings(.aiModels))
             }

@@ -230,6 +230,77 @@ struct MistakeClassificationTests {
         #expect(h.environment.mistakes.patternDetail == nil)
     }
 
+    /// S11 is the first caller `LearnerModelPolicy` has ever had. The policy shipped with
+    /// the M6 domain — decay, the injection threshold and budget, the exploration rate — and
+    /// nothing consumed it, exactly as `RemediationPolicy` had not before S09.
+    @Test("S11 splits beliefs by what the policy would actually act on")
+    func learnerModelUsesThePolicy() async throws {
+        let h = try await harness(); defer { h.cleanUp() }
+        let repository = h.environment.mistakeRepository
+
+        try await repository.upsertTrait(
+            LearnerTrait(key: "prefers_analogies", value: .bool(true), confidence: 0.8,
+                         source: .observed, firstSeenAt: Timestamp(millis: 0),
+                         updatedAt: Timestamp(h.environment.clock.now)),
+            evidence: .init(note: "asked for one three sessions running", delta: 0.1))
+        try await repository.upsertTrait(
+            LearnerTrait(key: "weekend_sessions_abandoned", value: .bool(true),
+                         confidence: 0.2, source: .inferred,
+                         firstSeenAt: Timestamp(millis: 0),
+                         updatedAt: Timestamp(h.environment.clock.now)),
+            evidence: .init(note: "two of three ended early", delta: 0.05))
+
+        await h.environment.learnerModel.load()
+        let screen = h.environment.learnerModel.screen
+
+        // 0.8 clears the 0.5 threshold; 0.2 does not. The split is the policy's, not a
+        // filter re-derived on the screen.
+        #expect(screen?.inUse.map(\.name) == ["Prefers analogies"])
+        #expect(screen?.belowThreshold.map(\.name) == ["Weekend sessions abandoned"])
+        // `FR-LMD-02`: every belief arrives with its evidence, and the row shows it.
+        #expect(screen?.inUse.first?.latestEvidence == "asked for one three sessions running")
+        // Nothing injects traits into prompts yet, and the screen must say so.
+        #expect(screen?.injectionUnavailable != nil)
+        #expect(screen?.promiseLabel.contains("shapes how I teach") == false)
+    }
+
+    /// `FR-LMD-04`. Pinning is the learner asserting something, and forgetting what someone
+    /// told you because they did not repeat it is not decay.
+    @Test("Pinning a belief records why, because FR-LMD-02 has no exceptions")
+    func pinningIsItselfEvidence() async throws {
+        let h = try await harness(); defer { h.cleanUp() }
+        let repository = h.environment.mistakeRepository
+
+        let traitID = try await repository.upsertTrait(
+            LearnerTrait(key: "peak_hour", value: .int(21), confidence: 0.6,
+                         source: .observed, firstSeenAt: Timestamp(millis: 0),
+                         updatedAt: Timestamp(h.environment.clock.now)),
+            evidence: .init(note: "measured over 40 sessions", delta: 0.2))
+
+        await h.environment.learnerModel.setPinned(traitID: traitID, true)
+
+        let evidence = try await repository.evidence(traitID: traitID)
+        #expect(evidence.count == 2)
+        #expect(evidence.contains { $0.note == "you pinned this" })
+        #expect(try await repository.traits().first { $0.id == traitID }?.isPinned == true)
+    }
+
+    @Test("Deleting a belief removes it from the screen")
+    func forgettingABelief() async throws {
+        let h = try await harness(); defer { h.cleanUp() }
+        let traitID = try await h.environment.mistakeRepository.upsertTrait(
+            LearnerTrait(key: "prefers_analogies", value: .bool(true), confidence: 0.8,
+                         source: .observed, firstSeenAt: Timestamp(millis: 0),
+                         updatedAt: Timestamp(h.environment.clock.now)),
+            evidence: .init(note: "asked for one", delta: 0.1))
+
+        await h.environment.learnerModel.load()
+        #expect(h.environment.learnerModel.screen?.all.count == 1)
+
+        await h.environment.learnerModel.forget(traitID: traitID)
+        #expect(h.environment.learnerModel.screen?.isEmpty == true)
+    }
+
     @Test("A correct answer is not filed as a mistake")
     func correctAnswerFilesNothing() async throws {
         let h = try await harness(); defer { h.cleanUp() }

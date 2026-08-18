@@ -34,6 +34,16 @@ public struct LearnerTrait: Sendable, Equatable, Identifiable {
         self.firstSeenAt = firstSeenAt; self.updatedAt = updatedAt
     }
 
+    /// The key as a person reads it: `prefers_analogies` → "Prefers analogies".
+    ///
+    /// S11 is the screen where the app shows every belief it holds about someone, so the
+    /// belief has to be legible. A snake_case key on that screen reads as a leaked internal
+    /// and undermines the one thing the screen is for.
+    public var displayName: String {
+        let words = key.replacingOccurrences(of: "_", with: " ")
+        return words.prefix(1).uppercased() + words.dropFirst()
+    }
+
     public enum Source: String, Sendable, Equatable, CaseIterable, Codable {
         /// Measured from behaviour.
         case observed
@@ -144,7 +154,10 @@ public struct LearnerModelPolicy: Sendable {
 
 extension JSONValue {
     /// A short rendering for prompt injection and the learner-model screen.
-    var compactDescription: String {
+    ///
+    /// Public because S11 is the second of those two callers and the first one outside this
+    /// module — the comment above has claimed it since the type was written.
+    public var compactDescription: String {
         switch self {
         case .string(let value): value
         case .int(let value): "\(value)"

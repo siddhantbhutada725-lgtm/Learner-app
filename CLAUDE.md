@@ -27,7 +27,27 @@ accuracy, and prints a confusion matrix and a warning when over half of all answ
 label. On a conceptual-heavy set the constant-answer behaviour below would have scored well
 under micro accuracy, which would have been measuring the class balance.
 
-**Still to build:** the lexical vectoriser ADR-024 calls for · S11 Learner Model.
+**Still to build:** the lexical vectoriser ADR-024 calls for · a producer of
+`learner_trait` rows · trait injection into prompts.
+
+**S11 Learner Model is built** (`FeatureLearnerModel`, target 29) and is the first caller
+`LearnerModelPolicy` has ever had. Two departures from the wireframe, both deliberate:
+
+- **Grouped by what a belief is *doing***, not what it is about. The wireframe's HOW YOU
+  LEARN / WHEN YOU'RE SHARP / PATTERNS needs a semantic taxonomy the domain does not have —
+  a trait is a key, a value and a confidence. Strong-enough-to-act-on / held-but-not-acted-on
+  / fading is derived from the policy instead, and answers the question the trust contract
+  actually raises: *which of these is acting on me?*
+- **Confidence is shown decayed, not stored** (`FR-LMD-04`). A trust contract whose numbers
+  disagree with the app's behaviour is not one.
+
+**The banner is conditional and that is load-bearing.** The wireframe reads "Everything here
+is editable and deletable. It shapes how I teach." Nothing injects traits into prompts, so
+the second sentence sat directly above a caveat saying none of it reaches the model. Editable
+and deletable is true in both states; shaping teaching is not.
+
+**Nothing writes `learner_trait` rows yet**, so S11 is empty in normal use — the same shape
+as S09 being unreachable without the vectoriser.
 
 **S08 Mistakes is built** (`FeatureMistakes`, target 28), with `MistakeStore` behind it and a
 `RootView` branch. Its whole design problem is that most of what it shows is uncertain, so
