@@ -8,6 +8,63 @@ import LearningCore
 /// This capability is measured below its own bar at the local tier (`docs/17 § R7`), so the
 /// degraded path is not an edge case — it is the common case, and it needs to be as tested
 /// as the happy one.
+/// `FR-LMD-05` — what the learner model actually changes.
+///
+/// Until this existed the whole learner model was a screen: traits were extracted, stored,
+/// decayed and displayed, and no prompt ever saw one. These assert the text reaches the
+/// model, and that the beliefs which are not about teaching do not.
+@Suite("Trait injection", .serialized)
+struct TraitInjectionTests {
+
+    private func trait(_ key: String, _ value: JSONValue,
+                       _ confidence: Double) -> LearnerTrait {
+        LearnerTrait(key: key, value: value, confidence: confidence, source: .observed,
+                     firstSeenAt: Timestamp(millis: 0), updatedAt: Timestamp(Date()))
+    }
+
+    private func generate(traits: [LearnerTrait], mistakes: [String] = []) async throws
+        -> String {
+        let batch = #"{"items":[{"kind":"mcq","prompt":"Q?","options":[{"body":"a"},{"body":"b"},{"body":"c"},{"body":"d"}],"correct":0,"explanation":"because","difficulty":1200}]}"#
+        let h = try await SharedHarness.make(local: [.success(batch)])
+        defer { h.cleanUp() }
+
+        _ = try await SessionItemGenerator(dispatcher: h.dispatcher, prompts: h.prompts)
+            .generate(skillID: 1, skillName: "DSA",
+                      concept: Concept(id: 1, uuid: UUID(), skillID: 1, name: "Hash Tables",
+                                       summary: "key-value storage"),
+                      targetRating: 1200, recentMistakes: mistakes, learnerTraits: traits,
+                      context: RoutingContext())
+        return await h.local.sawPrompts.first ?? ""
+    }
+
+    @Test("A teaching belief reaches the prompt, in words")
+    func traitsReachThePrompt() async throws {
+        let prompt = try await generate(traits: [
+            trait("prefers_analogies", .bool(true), 0.8),
+        ])
+        #expect(prompt.contains("Prefers analogies"))
+        #expect(!prompt.contains("(nothing established yet)"))
+    }
+
+    /// The block has to be present and honest when there is nothing to say, or the model
+    /// sees a dangling header and invents something to fill it.
+    @Test("With no beliefs the block says so rather than being empty")
+    func noTraitsStillRenders() async throws {
+        let prompt = try await generate(traits: [])
+        #expect(prompt.contains("(nothing established yet)"))
+    }
+
+    /// The mistakes block had a slot and no source since M4, so it rendered
+    /// "(nothing recorded yet)" on every batch ever generated.
+    @Test("What they got wrong reaches the prompt too")
+    func mistakesReachThePrompt() async throws {
+        let prompt = try await generate(traits: [],
+                                        mistakes: ["treated the average case as the worst"])
+        #expect(prompt.contains("treated the average case as the worst"))
+        #expect(!prompt.contains("(nothing recorded yet)"))
+    }
+}
+
 @Suite("Classify mistake", .serialized)
 struct ClassifyMistakeTests {
 

@@ -73,6 +73,7 @@ public struct SessionItemGenerator: Sendable {
     public func generate(skillID: Int64, skillName: String, concept: Concept,
                          targetRating: Double, count: Int = batchSize, nonce: Int = 0,
                          avoidPrompts: [String] = [], recentMistakes: [String] = [],
+                         learnerTraits: [LearnerTrait] = [],
                          context: RoutingContext) async throws -> Result {
         let rendered = try await prompts.render("generate_session_items", values: [
             "skill_name": skillName,
@@ -88,6 +89,12 @@ public struct SessionItemGenerator: Sendable {
             "recent_mistakes": recentMistakes.isEmpty
                 ? "(nothing recorded yet)"
                 : recentMistakes.suffix(5).map { "- \($0)" }.joined(separator: "\n"),
+            // `FR-LMD-05`. Already filtered and budgeted by `LearnerModelPolicy` before it
+            // arrives — this renders what was chosen, it does not choose.
+            "learner": learnerTraits.isEmpty
+                ? "(nothing established yet)"
+                : learnerTraits.map { "- \($0.displayName): \($0.value.compactDescription)" }
+                    .joined(separator: "\n"),
         ])
 
         let response = try await dispatcher.dispatch(

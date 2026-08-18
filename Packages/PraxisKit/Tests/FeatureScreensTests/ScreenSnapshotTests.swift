@@ -355,10 +355,11 @@ struct ScreenSnapshotTests {
     private func trait(_ id: Int64, _ name: String, _ value: String, _ confidence: Double,
                        n: Int, source: LearnerTrait.Source = .observed,
                        pinned: Bool = false, was: Double? = nil,
+                       use: LearnerTrait.Use = .none,
                        evidence: String?) -> LearnerModelScreenModel.Trait {
         .init(id: id, name: name, value: value, confidence: confidence,
               confidenceBeforeDecay: was, evidenceCount: n, source: source,
-              isPinned: pinned, latestEvidence: evidence, updatedLabel: "3 Jun")
+              isPinned: pinned, latestEvidence: evidence, updatedLabel: "3 Jun", use: use)
     }
 
     @Test("S11 Learner Model — beliefs grouped by what they are doing")
@@ -368,10 +369,13 @@ struct ScreenSnapshotTests {
             // the screen will really show rather than an idealised version of it.
             inUse: [
                 trait(1, "Comfortable session length", "25", 0.72, n: 41,
-                      source: .userEdited, pinned: true,
+                      source: .userEdited, pinned: true, use: .schedule,
                       evidence: "Sessions you finished ran about 25 minutes; the 9 you "
                               + "abandoned had reached about 48."),
-                trait(2, "Peak hours", "09:00, 10:00", 0.61, n: 88,
+                trait(2, "Prefers analogies", "yes", 0.64, n: 22, use: .prompt,
+                      evidence: "You asked for a different explanation 9 times; 6 of them "
+                              + "were answered with an analogy."),
+                trait(3, "Peak hours", "09:00, 10:00", 0.61, n: 88,
                       evidence: "Accuracy 82% in those hours against 68% outside them, over "
                               + "88 answers."),
             ],
@@ -387,9 +391,7 @@ struct ScreenSnapshotTests {
                       was: 0.58,
                       evidence: "Last-three-item accuracy was 12 points below the session mean."),
             ],
-            injectionUnavailable: "None of this is reaching the model yet — personalising "
-                                + "prompts from these beliefs isn't wired up. They are "
-                                + "recorded and shown, and that is all.")
+            )
         try snapshot(LearnerModelView(model: model), name: "S11-learner-model")
     }
 

@@ -270,13 +270,13 @@ struct MistakeModelTests {
     func injection() {
         let policy = LearnerModelPolicy(injectionThreshold: 0.5, injectionBudget: 40)
         let chosen = policy.forInjection([
-            trait("confident_and_first", confidence: 0.9, updatedDaysAgo: 0),
-            trait("also_confident", confidence: 0.8, updatedDaysAgo: 0),
-            trait("too_uncertain", confidence: 0.2, updatedDaysAgo: 0),
+            trait("prefers_analogies", confidence: 0.9, updatedDaysAgo: 0),
+            trait("prefers_worked_examples", confidence: 0.8, updatedDaysAgo: 0),
+            trait("concrete_before_abstract", confidence: 0.2, updatedDaysAgo: 0),
         ], now: now)
 
-        #expect(!chosen.contains { $0.key == "too_uncertain" })
-        #expect(chosen.first?.key == "confident_and_first")
+        #expect(!chosen.contains { $0.key == "concrete_before_abstract" })
+        #expect(chosen.first?.key == "prefers_analogies")
         let spent = chosen.reduce(0) { $0 + $1.key.count + $1.value.compactDescription.count + 4 }
         #expect(spent <= 40, "the injection budget was exceeded: \(spent)")
     }
@@ -284,8 +284,43 @@ struct MistakeModelTests {
     @Test("A trait that has decayed below the threshold stops being injected")
     func decayRemovesFromInjection() {
         let policy = LearnerModelPolicy(halfLifeDays: 30, injectionThreshold: 0.5)
-        let stale = trait("stale", confidence: 0.9, updatedDaysAgo: 120)
+        let stale = trait("prefers_analogies", confidence: 0.9, updatedDaysAgo: 120)
         #expect(policy.forInjection([stale], now: now).isEmpty)
+    }
+
+    /// A belief about *when* to study is not a teaching instruction, however well evidenced.
+    /// Putting it in front of a question generator spends context it cannot use and invites
+    /// the model to mention someone's schedule in a question about hash tables.
+    @Test("A scheduling belief is never injected, however confident")
+    func schedulingTraitsAreNotInjected() {
+        let policy = LearnerModelPolicy()
+        let confident = trait("comfortable_session_length", confidence: 0.95,
+                              updatedDaysAgo: 0)
+        #expect(confident.use == .schedule)
+        #expect(policy.forInjection([confident], now: now).isEmpty)
+    }
+
+    /// The label `use` drives is shown to the learner, so a belief may only claim to change
+    /// something once something reads it. These two are measured and shown and consumed by
+    /// nothing — when that changes, this test is the reminder to move them.
+    @Test("A belief with no consumer claims no use")
+    func unconsumedTraitsClaimNothing() {
+        #expect(trait("peak_hours", confidence: 0.9, updatedDaysAgo: 0).use
+                == LearnerTrait.Use.none)
+        #expect(trait("accuracy_falls_late_in_a_session", confidence: 0.9, updatedDaysAgo: 0)
+            .use == LearnerTrait.Use.none)
+        // The one that does have a consumer.
+        #expect(trait("comfortable_session_length", confidence: 0.9, updatedDaysAgo: 0).use
+                == .schedule)
+    }
+
+    /// An unrecognised key reaching every prompt by default is the drift `FR-LMD-05` bounds.
+    @Test("A trait nobody has decided a use for does not reach a prompt")
+    func unknownTraitsDefaultToNoUse() {
+        let policy = LearnerModelPolicy()
+        let unknown = trait("something_new", confidence: 0.95, updatedDaysAgo: 0)
+        #expect(unknown.use == LearnerTrait.Use.none)
+        #expect(policy.forInjection([unknown], now: now).isEmpty)
     }
 
     /// Without exploration the model cannot be wrong: stop offering analogies because you

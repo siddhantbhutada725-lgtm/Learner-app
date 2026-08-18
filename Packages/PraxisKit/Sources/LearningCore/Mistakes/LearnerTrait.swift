@@ -44,6 +44,51 @@ public struct LearnerTrait: Sendable, Equatable, Identifiable {
         return words.prefix(1).uppercased() + words.dropFirst()
     }
 
+    /// Where a belief is allowed to act.
+    ///
+    /// **Not every trait belongs in a prompt, and the ones produced today mostly do not.**
+    /// `comfortable_session_length` and `peak_hours` are facts about *when and how long* to
+    /// study; putting them in front of a question generator spends context on something it
+    /// cannot use and invites it to mention the learner's schedule in a question about hash
+    /// tables. They act on the app instead.
+    ///
+    /// So injection is filtered by what a belief is *for*, not only by how confident it is.
+    /// An unrecognised key defaults to `.none`: a trait that nothing has decided how to use
+    /// should not reach a model by default, because the failure mode of guessing is a prompt
+    /// quietly full of irrelevant facts about someone.
+    public enum Use: String, Sendable, Equatable {
+        /// Shapes what a model is told about the learner (`FR-LMD-05`).
+        case prompt
+        /// Shapes what the app does — session length, what Today offers.
+        case schedule
+        /// Recorded and shown, and nothing else. The honest default.
+        case none
+    }
+
+    /// What this belief is allowed to act on.
+    ///
+    /// Deliberately a closed mapping rather than a heuristic over the key. Adding a trait
+    /// should require deciding what it may do, and a new key silently acquiring the right to
+    /// enter every prompt is exactly the drift `FR-LMD-05` exists to bound.
+    /// **A key belongs here only once something consumes it.** The label this drives is
+    /// shown to the learner — "shapes what Today offers you" — and a belief that claims to
+    /// change something while nothing reads it is a worse lie than one that claims nothing.
+    /// `peak_hours` and `accuracy_falls_late_in_a_session` are measured and shown and have
+    /// no consumer yet, so they say so.
+    public var use: Use {
+        switch key {
+        // Read by `SessionStore.offeredMinutes` — the length Today offers.
+        case "comfortable_session_length":
+            .schedule
+        // Rendered into `generate_session_items` by `LearnerModelPolicy.forInjection`.
+        case "prefers_analogies", "concrete_before_abstract", "prefers_worked_examples",
+             "wants_the_general_rule_first":
+            .prompt
+        default:
+            .none
+        }
+    }
+
     public enum Source: String, Sendable, Equatable, CaseIterable, Codable {
         /// Measured from behaviour.
         case observed
@@ -126,7 +171,9 @@ public struct LearnerModelPolicy: Sendable {
         var budget = injectionBudget
         var chosen: [LearnerTrait] = []
 
-        for trait in traits.sorted(by: {
+        // Filtered by what a belief is *for* before it is filtered by confidence. A
+        // scheduling fact does not become a teaching instruction by being well evidenced.
+        for trait in traits.filter({ $0.use == .prompt }).sorted(by: {
             decayed($0, now: now) > decayed($1, now: now)
         }) {
             guard decayed(trait, now: now) >= injectionThreshold else { break }

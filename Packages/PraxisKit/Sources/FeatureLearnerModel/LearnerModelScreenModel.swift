@@ -39,18 +39,33 @@ public struct LearnerModelScreenModel: Sendable, Equatable {
         /// always at least one.
         public let latestEvidence: String?
         public let updatedLabel: String
+        /// What this belief is allowed to act on. Shown per row, because the answer differs
+        /// per belief and a single banner claiming "this shapes how I teach" would be true
+        /// of some rows and false of others.
+        public let use: LearnerTrait.Use
 
         public init(id: Int64, name: String, value: String, confidence: Double,
                     confidenceBeforeDecay: Double? = nil, evidenceCount: Int,
                     source: LearnerTrait.Source, isPinned: Bool = false,
                     scopeLabel: String? = nil, latestEvidence: String? = nil,
-                    updatedLabel: String) {
+                    updatedLabel: String, use: LearnerTrait.Use = .none) {
             self.id = id; self.name = name; self.value = value
             self.confidence = confidence
             self.confidenceBeforeDecay = confidenceBeforeDecay
             self.evidenceCount = evidenceCount; self.source = source
             self.isPinned = isPinned; self.scopeLabel = scopeLabel
             self.latestEvidence = latestEvidence; self.updatedLabel = updatedLabel
+            self.use = use
+        }
+
+        /// Where this belief acts, in the learner's terms. `nil` when it acts nowhere, which
+        /// the row says plainly rather than implying it is doing something.
+        public var useLabel: String? {
+            switch use {
+            case .prompt:   "shapes how questions are written"
+            case .schedule: "shapes what Today offers you"
+            case .none:     nil
+            }
         }
 
         /// Shown next to anything the learner did not author, at low evidence. A belief held
@@ -102,8 +117,9 @@ public struct LearnerModelScreenModel: Sendable, Equatable {
     /// states; shaping how I teach is not, and a trust contract that overclaims by one
     /// sentence is not a trust contract.
     public var promiseLabel: String {
-        injectionUnavailable == nil
-            ? "Everything here is editable and deletable. It shapes how I teach."
+        all.contains { $0.use != .none }
+            ? "Everything here is editable and deletable, and what it changes is written "
+            + "beside it."
             : "Everything here is editable and deletable."
     }
 

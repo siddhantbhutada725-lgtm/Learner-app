@@ -86,9 +86,12 @@ public final class AppEnvironment {
         self.sessionRepository = sessionRepository
         self.itemRepository = itemRepository
         self.cardRepository = cardRepository
+        let mistakeRepository = MistakeRepository(database: database, undo: undo,
+                                                  events: events, clock: clock)
+        self.mistakeRepository = mistakeRepository
         self.session = SessionStore(sessions: sessionRepository, items: itemRepository,
                                     knowledge: repository, cards: cardRepository,
-                                    ai: ai, clock: clock)
+                                    mistakes: mistakeRepository, ai: ai, clock: clock)
         let verification = VerificationCoordinator(items: itemRepository, ai: ai)
         self.verification = verification
         // The one production caller of item verification. `docs/08 § 7` wants it queued
@@ -98,9 +101,6 @@ public final class AppEnvironment {
             verification?.drainInBackground()
         }
 
-        let mistakeRepository = MistakeRepository(database: database, undo: undo,
-                                                  events: events, clock: clock)
-        self.mistakeRepository = mistakeRepository
         let classification = MistakeCoordinator(
             sessions: sessionRepository, items: itemRepository, mistakes: mistakeRepository,
             knowledge: repository, ai: ai, clock: clock)

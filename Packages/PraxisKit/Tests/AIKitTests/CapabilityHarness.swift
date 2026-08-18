@@ -17,6 +17,9 @@ actor ScriptedModel: ModelProvider {
     nonisolated let kind: ProviderKind = .ollama
     private var responses: [Result<String, ProviderError>]
     private(set) var sawModels: [String] = []
+    /// Every prompt it was asked to complete. What reaches the model is often the thing
+    /// under test — a slot rendered from the wrong source looks identical from the outside.
+    private(set) var sawPrompts: [String] = []
 
     init(_ responses: [Result<String, ProviderError>]) { self.responses = responses }
     func availableModels() async throws -> [String] { ["local-model"] }
@@ -24,6 +27,7 @@ actor ScriptedModel: ModelProvider {
 
     func complete(_ request: CompletionRequest) async throws -> CompletionResponse {
         sawModels.append(request.model)
+        sawPrompts.append(request.messages.map(\.content).joined(separator: "\n"))
         let next = responses.isEmpty ? .success("{}") : responses.removeFirst()
         switch next {
         case .success(let text):

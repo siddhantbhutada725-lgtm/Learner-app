@@ -22,12 +22,16 @@ struct MistakeClassificationTests {
     private actor Classifier: ModelProvider {
         nonisolated let kind: ProviderKind = .ollama
         private(set) var calls = 0
+        /// Every prompt it saw. What reaches the model is the thing under test for
+        /// injection — a slot rendered from the wrong source looks identical outside.
+        private(set) var sawPrompts: [String] = []
 
         func availableModels() async throws -> [String] { ["local-model"] }
         func health() async -> ProviderHealth { ProviderHealth(isReachable: true) }
 
         func complete(_ request: CompletionRequest) async throws -> CompletionResponse {
             calls += 1
+            sawPrompts.append(request.messages.map(\.content).joined(separator: "\n"))
             return CompletionResponse(
                 text: #"{"category":"misread","summary":"answered the average case when the question asked for the worst","why":"read past the word worst"}"#,
                 usage: TokenUsage(input: 10, output: 10), modelID: request.model)
@@ -48,7 +52,7 @@ struct MistakeClassificationTests {
         }
     }
 
-    private func harness() async throws -> Harness {
+    private func harness(itemsPerConcept: Int = 6) async throws -> Harness {
         let classifier = Classifier()
         let environment = try AppEnvironment.temporary(factory: Factory(classifier: classifier))
         installPrompts(into: environment)
@@ -70,7 +74,7 @@ struct MistakeClassificationTests {
 
         var drafts: [ItemRepository.Draft] = []
         for conceptID in conceptIDs {
-            for index in 0..<6 {
+            for index in 0..<itemsPerConcept {
                 drafts.append(ItemRepository.Draft(
                     item: Item(id: 0, uuid: UUID(), skillID: skillID, kind: .mcq,
                                difficulty: .medium, eloRating: 1000 + Double(index) * 60,
@@ -259,9 +263,11 @@ struct MistakeClassificationTests {
         #expect(screen?.belowThreshold.map(\.name) == ["Weekend sessions abandoned"])
         // `FR-LMD-02`: every belief arrives with its evidence, and the row shows it.
         #expect(screen?.inUse.first?.latestEvidence == "asked for one three sessions running")
-        // Nothing injects traits into prompts yet, and the screen must say so.
-        #expect(screen?.injectionUnavailable != nil)
-        #expect(screen?.promiseLabel.contains("shapes how I teach") == false)
+        // `prefers_analogies` is a teaching belief, so it acts and the row says how.
+        #expect(screen?.inUse.first?.use == .prompt)
+        #expect(screen?.inUse.first?.useLabel == "shapes how questions are written")
+        // Something here acts, so there is no blanket "none of this is used" caveat.
+        #expect(screen?.injectionUnavailable == nil)
     }
 
     /// `FR-LMD-04`. Pinning is the learner asserting something, and forgetting what someone
@@ -314,6 +320,89 @@ struct MistakeClassificationTests {
                     """, arguments: [index, "seeded-\(index)", itemID])
             }
         }
+    }
+
+    /// **The wiring, not the renderer.** `TraitInjectionTests` calls the generator directly,
+    /// so it cannot notice if `SessionStore` never passes anything — the bug this repo has
+    /// shipped five times. This starts a session with an empty pool, which forces generation
+    /// through the real path, and asserts the belief reached the prompt.
+    @Test("A belief reaches the prompt the session actually sends")
+    func traitsReachGenerationThroughTheSession() async throws {
+        // No items, so starting a session must generate them.
+        let h = try await harness(itemsPerConcept: 0); defer { h.cleanUp() }
+        try await h.environment.mistakeRepository.upsertTrait(
+            LearnerTrait(key: "prefers_analogies", value: .bool(true), confidence: 0.8,
+                         source: .observed, firstSeenAt: Timestamp(millis: 0),
+                         updatedAt: Timestamp(h.environment.clock.now)),
+            evidence: .init(note: "asked for one three sessions running", delta: 0.2))
+
+        await h.environment.session.start(skillID: h.skillID, minutes: 25, skillName: "DSA")
+
+        let prompts = await h.classifier.sawPrompts
+        guard let generation = prompts.first(where: { $0.contains("ABOUT THEM") }) else {
+            Issue.record("no generation prompt was sent"); return
+        }
+        #expect(generation.contains("Prefers analogies"))
+        #expect(!generation.contains("(nothing established yet)"))
+    }
+
+    /// **The other half of what the learner model is for.** A belief about session length
+    /// is not a teaching instruction, so it never reaches a prompt — it changes what Today
+    /// offers instead. Without this assertion the trait is recorded, displayed, and inert.
+    @Test("A session-length belief changes the length Today offers")
+    func sessionLengthTraitChangesTheOffer() async throws {
+        let h = try await harness(); defer { h.cleanUp() }
+        let skills = try await h.environment.repository.skills()
+
+        await h.environment.session.loadToday(skills: skills)
+        #expect(h.environment.session.today?.primary?.minutes == 25)
+
+        try await h.environment.mistakeRepository.upsertTrait(
+            LearnerTrait(key: "comfortable_session_length", value: .int(40),
+                         confidence: 0.8, source: .observed,
+                         firstSeenAt: Timestamp(millis: 0),
+                         updatedAt: Timestamp(h.environment.clock.now)),
+            evidence: .init(note: "sessions you finished ran about 40 minutes", delta: 0.2))
+
+        await h.environment.session.loadToday(skills: skills)
+        #expect(h.environment.session.today?.primary?.minutes == 40)
+    }
+
+    /// A measurement with an arithmetic bug behind it must not be able to offer a
+    /// four-minute or a four-hour session. The clamp keeps a wrong belief embarrassing
+    /// rather than harmful.
+    @Test("An implausible session-length belief is clamped, not obeyed")
+    func sessionLengthIsClamped() async throws {
+        let h = try await harness(); defer { h.cleanUp() }
+        let skills = try await h.environment.repository.skills()
+
+        for (stored, expected) in [(Int64(300), 60), (Int64(2), 10)] {
+            try await h.environment.mistakeRepository.upsertTrait(
+                LearnerTrait(key: "comfortable_session_length", value: .int(stored),
+                             confidence: 0.8, source: .observed,
+                             firstSeenAt: Timestamp(millis: 0),
+                             updatedAt: Timestamp(h.environment.clock.now)),
+                evidence: .init(note: "measured", delta: 0.1))
+            await h.environment.session.loadToday(skills: skills)
+            #expect(h.environment.session.today?.primary?.minutes == expected)
+        }
+    }
+
+    /// A belief below the threshold is held, not acted on — the same line S11 draws.
+    @Test("An unconfident session-length belief does not change the offer")
+    func unconfidentLengthIsNotActedOn() async throws {
+        let h = try await harness(); defer { h.cleanUp() }
+        let skills = try await h.environment.repository.skills()
+
+        try await h.environment.mistakeRepository.upsertTrait(
+            LearnerTrait(key: "comfortable_session_length", value: .int(45),
+                         confidence: 0.3, source: .observed,
+                         firstSeenAt: Timestamp(millis: 0),
+                         updatedAt: Timestamp(h.environment.clock.now)),
+            evidence: .init(note: "early days", delta: 0.1))
+
+        await h.environment.session.loadToday(skills: skills)
+        #expect(h.environment.session.today?.primary?.minutes == 25)
     }
 
     // MARK: - Trait extraction

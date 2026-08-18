@@ -10,27 +10,37 @@ struct LearnerModelScreenTests {
 
     private func trait(_ id: Int64, confidence: Double, n: Int = 20,
                        source: LearnerTrait.Source = .observed,
-                       pinned: Bool = false,
-                       was: Double? = nil) -> LearnerModelScreenModel.Trait {
+                       pinned: Bool = false, was: Double? = nil,
+                       use: LearnerTrait.Use = .none) -> LearnerModelScreenModel.Trait {
         .init(id: id, name: "Prefers analogies", value: "yes", confidence: confidence,
               confidenceBeforeDecay: was, evidenceCount: n, source: source,
               isPinned: pinned, latestEvidence: "asked for one three times",
-              updatedLabel: "3 Jun")
+              updatedLabel: "3 Jun", use: use)
     }
 
     /// The contract is "nothing about you exists in a prompt that isn't visible here". It
-    /// must not be read backwards as "everything here is in a prompt" — which is exactly
-    /// what the wireframe's banner says, and it is currently false.
-    @Test("The banner does not claim to shape teaching while nothing reaches the model")
-    func promiseIsConditional() {
-        let live = LearnerModelScreenModel(inUse: [trait(1, confidence: 0.8)])
-        #expect(live.promiseLabel.contains("It shapes how I teach"))
+    /// must not be read backwards as "everything here shapes how I teach" — which is what
+    /// the wireframe's banner says, and which is true of only some rows.
+    @Test("The banner promises what is true of every row, not of some")
+    func promiseMatchesWhatTheRowsDo() {
+        let acting = LearnerModelScreenModel(
+            inUse: [trait(1, confidence: 0.8, use: .prompt)])
+        #expect(acting.promiseLabel.contains("what it changes is written beside it"))
 
-        let notWired = LearnerModelScreenModel(
-            inUse: [trait(1, confidence: 0.8)],
-            injectionUnavailable: "not wired up")
-        #expect(notWired.promiseLabel == "Everything here is editable and deletable.")
-        #expect(!notWired.promiseLabel.contains("shapes how I teach"))
+        // Nothing here acts, so the banner promises only what it can deliver.
+        let inert = LearnerModelScreenModel(inUse: [trait(1, confidence: 0.8, use: .none)])
+        #expect(inert.promiseLabel == "Everything here is editable and deletable.")
+    }
+
+    /// Each row says what it does, because the answer differs per belief — a single banner
+    /// would be true of some rows and false of others.
+    @Test("A belief says where it acts, and one that acts nowhere says nothing")
+    func useLabels() {
+        #expect(trait(1, confidence: 0.8, use: .prompt).useLabel
+                == "shapes how questions are written")
+        #expect(trait(2, confidence: 0.8, use: .schedule).useLabel
+                == "shapes what Today offers you")
+        #expect(trait(3, confidence: 0.8, use: .none).useLabel == nil)
     }
 
     @Test("A belief held on very little evidence is marked as such")

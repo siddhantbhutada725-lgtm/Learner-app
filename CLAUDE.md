@@ -27,7 +27,23 @@ accuracy, and prints a confusion matrix and a warning when over half of all answ
 label. On a conceptual-heavy set the constant-answer behaviour below would have scored well
 under micro accuracy, which would have been measuring the class balance.
 
-**Still to build:** trait injection into prompts — the last thing keeping S11's caveat true.
+**M6 is complete.** Trait injection landed last, and building it surfaced that "inject
+traits into prompts" was only half the answer: `comfortable_session_length` and `peak_hours`
+are facts about *when and how long* to study, and putting them in front of a question
+generator spends context it cannot use.
+
+So `LearnerTrait.use` decides where a belief may act — `.prompt`, `.schedule`, or `.none` —
+and `forInjection` filters on it before confidence. **A key earns a use only once something
+consumes it**, because the label is shown to the learner: a belief claiming to change
+something while nothing reads it is a worse lie than one claiming nothing.
+`comfortable_session_length` is read by `SessionStore.offeredMinutes` (clamped 10–60, so a
+wrong belief is embarrassing rather than harmful); pedagogy keys render into
+`generate_session_items`; `peak_hours` and `accuracy_falls_late_in_a_session` are measured,
+shown, and consumed by nothing yet, and say so.
+
+**`recentMistakes` was also never passed.** The prompt's THEY GET WRONG block has had a slot
+since M4 and no source, so it rendered "(nothing recorded yet)" on every batch ever
+generated. Wired at the same time.
 
 **`TraitExtractor` is the trait producer** (`FR-LMD-01`), called from
 `SessionStore.onSessionCompleted`. It proposes three beliefs — comfortable session length,

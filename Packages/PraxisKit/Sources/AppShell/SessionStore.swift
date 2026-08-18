@@ -23,6 +23,7 @@ public final class SessionStore {
     private let items: ItemRepository
     private let knowledge: KnowledgeRepository
     private let cards: CardRepository
+    private let mistakes: MistakeRepository
     private let ai: AIStore
     private let clock: any Clock
     private let logger = Logger(subsystem: "com.sidhant.praxis", category: "session")
@@ -123,12 +124,13 @@ public final class SessionStore {
     private var recapContext: (recap: SessionScreenModel.Recap, state: Live)?
 
     public init(sessions: SessionRepository, items: ItemRepository,
-                knowledge: KnowledgeRepository, cards: CardRepository, ai: AIStore,
-                clock: any Clock) {
+                knowledge: KnowledgeRepository, cards: CardRepository,
+                mistakes: MistakeRepository, ai: AIStore, clock: any Clock) {
         self.sessions = sessions
         self.items = items
         self.knowledge = knowledge
         self.cards = cards
+        self.mistakes = mistakes
         self.ai = ai
         self.clock = clock
     }
@@ -145,6 +147,26 @@ public final class SessionStore {
     /// re-introduce the backlog problem one layer up.
     private func dueConcepts(skillID: Int64) async -> [Int64] {
         await reviewDay(skillID: skillID).concepts
+    }
+
+    /// How long a session Today offers.
+    ///
+    /// **This is where a learner trait first changes what the app does.** The default is 25
+    /// minutes; if `comfortable_session_length` has been observed and is confident enough to
+    /// act on, that is what gets offered instead — the length this person actually finishes,
+    /// rather than the length the app assumed.
+    ///
+    /// Bounded to 10–60 regardless. A trait is a measurement, and a measurement with an
+    /// arithmetic bug behind it should not be able to offer a four-minute or a four-hour
+    /// session; the clamp is what keeps a wrong belief embarrassing rather than harmful.
+    private func offeredMinutes(default fallback: Int = 25) async -> Int {
+        let policy = LearnerModelPolicy()
+        guard let traits = try? await mistakes.traits(),
+              let trait = traits.first(where: { $0.key == "comfortable_session_length" }),
+              trait.use == .schedule,
+              policy.decayed(trait, now: clock.now) >= policy.injectionThreshold,
+              case .int(let minutes) = trait.value else { return fallback }
+        return min(max(Int(minutes), 10), 60)
     }
 
     /// Today's review queue, reduced to what the planner and Today each need from it.
@@ -200,7 +222,8 @@ public final class SessionStore {
 
             let review = await reviewDay(skillID: skill.id)
             let plan = planner.plan(.init(
-                skillID: skill.id, availableMinutes: 25, graph: graph, masteries: masteries,
+                skillID: skill.id, availableMinutes: await offeredMinutes(),
+                graph: graph, masteries: masteries,
                 dueConcepts: review.concepts,
                 recentConcepts: recent, theta: Self.overallTheta(masteries), now: clock.now))
 
@@ -427,6 +450,16 @@ public final class SessionStore {
                           skillName: String, generator: SessionItemGenerator) async {
         do {
             let avoid = (try? await items.existingPrompts(conceptID: concept.id)) ?? []
+            // What they have actually got wrong on this concept, for the prompt's THEY GET
+            // WRONG block — which had no source and rendered "(nothing recorded yet)" on
+            // every batch since M4.
+            let wrong = (try? await mistakes.recentSummaries(conceptID: concept.id)) ?? []
+            // `FR-LMD-05`. Chosen and budgeted by the policy, filtered to the beliefs that
+            // are about *teaching* — a scheduling fact does not belong in a generator's
+            // context however well evidenced it is.
+            let traits = LearnerModelPolicy().forInjection(
+                (try? await mistakes.traits()) ?? [], now: clock.now)
+
             let result = try await generator.generate(
                 skillID: skillID, skillName: skillName, concept: concept,
                 targetRating: targetRating,
@@ -434,6 +467,8 @@ public final class SessionStore {
                 // deduplicated against the previous batch for the same concept and band.
                 nonce: avoid.count,
                 avoidPrompts: avoid,
+                recentMistakes: wrong,
+                learnerTraits: traits,
                 context: ai.context())
             let inserted = try await items.insert(result.drafts)
             logger.info("""

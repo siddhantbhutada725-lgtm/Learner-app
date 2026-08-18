@@ -135,6 +135,12 @@ public struct LearnerModelView: View {
                     Text(scope).font(.caption)
                         .foregroundStyle(Token.Color_.secondaryLabel)
                 }
+                // What this belief actually does, per row. A belief that acts nowhere says
+                // nothing here rather than borrowing the credibility of one that does.
+                if let use = trait.useLabel {
+                    Text(use).font(.caption)
+                        .foregroundStyle(Token.Color_.secondaryLabel)
+                }
                 if trait.isThinlyEvidenced {
                     Label("thin evidence", systemImage: "info.circle").font(.caption)
                         .foregroundStyle(Token.Color_.secondaryLabel)

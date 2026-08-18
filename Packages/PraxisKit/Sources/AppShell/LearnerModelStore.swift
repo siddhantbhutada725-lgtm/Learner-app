@@ -64,7 +64,8 @@ public final class LearnerModelStore {
                 isPinned: trait.isPinned,
                 scopeLabel: trait.scope == "global" ? nil : trait.scope,
                 latestEvidence: latest?.note,
-                updatedLabel: MistakeStore.relative(trait.updatedAt.date, now: now))
+                updatedLabel: MistakeStore.relative(trait.updatedAt.date, now: now),
+                use: trait.use)
 
             if injected.contains(trait.id) { inUse.append(row) }
             else if hasFaded { fading.append(row) }
@@ -76,13 +77,12 @@ public final class LearnerModelStore {
             belowThreshold: below.sorted { $0.confidence > $1.confidence },
             fading: fading.sorted { $0.confidence > $1.confidence },
             injectionThreshold: policy.injectionThreshold,
-            // Nothing puts traits into a prompt yet — `forInjection` has no other caller.
-            // The contract is "nothing about you reaches a prompt without appearing here";
-            // saying so keeps it from being read backwards as "everything here reaches one".
-            injectionUnavailable: traits.isEmpty
+            // Only when nothing here acts at all. Once any belief has a use, the per-row
+            // labels say what each one does and a blanket caveat would contradict them.
+            injectionUnavailable: traits.isEmpty || traits.contains(where: { $0.use != .none })
                 ? nil
-                : "None of this is reaching the model yet — personalising prompts from these "
-                + "beliefs isn't wired up. They are recorded and shown, and that is all.")
+                : "None of these are being used yet — nothing has been decided about what "
+                + "they should change. They are recorded and shown, and that is all.")
     }
 
     /// Observes behaviour and writes what it can defend (`FR-LMD-01`, `FR-LMD-03`).

@@ -9,6 +9,13 @@ DIFFICULTY   around {{target_rating}} on a scale where 900 is a beginner, 1200 i
 COUNT        {{count}}
 AVOID        {{avoid}}
 THEY GET WRONG  {{recent_mistakes}}
+ABOUT THEM      {{learner}}
+
+ABOUT THEM
+  Facts the app has measured about how this person learns, each earned from their own
+  behaviour. Use them to choose *how* to ask, never *what* to ask: they change the shape of
+  a question, not the concept it tests or how hard it is. Never mention them — someone who
+  is told the questions were tailored starts reading the tailoring instead of the question.
 
 WHAT THESE ARE FOR
   Practice, not examination. Each question should make the learner *do* the thing the
