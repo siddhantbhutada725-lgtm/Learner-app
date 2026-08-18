@@ -103,7 +103,7 @@ public final class AppEnvironment {
         self.mistakeRepository = mistakeRepository
         let classification = MistakeCoordinator(
             sessions: sessionRepository, items: itemRepository, mistakes: mistakeRepository,
-            knowledge: repository, ai: ai)
+            knowledge: repository, ai: ai, clock: clock)
         self.classification = classification
         self.mistakes = MistakeStore(mistakes: mistakeRepository,
                                      knowledge: repository, clock: clock)

@@ -751,6 +751,42 @@ prefers — "a pattern that merges two unrelated errors is worse than two patter
 have merged: the first tells you something false about yourself, the second just tells you
 less than it could."
 
+### Built and measured, 18 Aug 2026
+
+`LexicalVectoriser` — hashed term frequencies over words plus character 4-grams, L2
+normalised, FNV-1a rather than `String.hashValue` because that is seeded per process and
+would have put the same summary in a different bucket on every launch.
+
+**The threshold was derived, not chosen.** Over realistic summaries, n=6 per arm:
+
+| pair | min | p50 | max |
+|---|---|---|---|
+| two phrasings of one misunderstanding | 0.196 | 0.529 | 0.654 |
+| different misunderstandings, same category | 0.030 | 0.100 | 0.270 |
+
+The ranges overlap, so no threshold separates them and the only question is which way to
+fail. Sorted, the same-idea scores are 0.196, 0.435, 0.529, 0.534, 0.654 — the 0.196 pair
+cannot be caught without dropping under the different-idea maximum, so it is given up. That
+leaves one clear gap, **0.270 to 0.435**, and the threshold sits at its midpoint: **0.35**.
+A first attempt put it at 0.45 by eye, which silently discarded the genuine 0.435 pair while
+looking deliberate. The margins are about 0.08 either side and the sample is small; re-measure
+as real summaries accumulate.
+
+**A second finding changed the design.** Mistakes categorised by `MistakeHeuristic` are
+**excluded from clustering entirely**. A heuristic summary describes how something was
+answered — "Answered in 6s, faster than your 45s median, marked 5/5 confident" — not what
+was misunderstood, and two of them for unrelated mistakes score **0.785–1.000** against each
+other, with a pair differing only in the confidence digit scoring exactly 1.000. Clustering
+them would collapse everything no model read into one confident, fabricated pattern, and on
+this machine that is most mistakes. This is not a workaround for a weak vectoriser: there is
+no description of the mistake in that text, so there is nothing to group.
+
+**Clustering re-runs over the whole set, not the unassigned remainder.** Clustering only
+mistakes with no `pattern_id` meant a pattern could never grow — the third instance arrived
+alone, never reached `minimumMembers`, and stayed unassigned forever while its pattern sat
+frozen at two. The pattern's uuid is therefore keyed on its **earliest member** rather than
+its membership, which changes every time it grows.
+
 `embedding_id` and `centroid_id` are in `v007` and stay NULL, so switching to real embeddings
 later is a call-site change and a re-cluster, not a migration. When it happens, the threshold
 must be re-measured against that embedding's distribution rather than inherited — 0.82 was

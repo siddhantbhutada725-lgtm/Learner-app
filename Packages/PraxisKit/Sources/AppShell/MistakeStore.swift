@@ -78,13 +78,29 @@ public final class MistakeStore {
             },
             unclassifiedCount: (try? await mistakes.unclassifiedCount(
                 skillID: skillID, since: Timestamp(since))) ?? 0,
-            // ADR-024: nothing produces the vectors `PatternClusterer` needs yet, so an empty
-            // PATTERNS section means "not running", not "nothing repeats". Saying which is
-            // the difference between an empty state and a silent one.
-            clusteringUnavailable: patterns.isEmpty
-                ? "Grouping mistakes into patterns isn't running yet, so repeats aren't "
-                + "collected here."
-                : nil)
+            // Clustering runs now (ADR-024), so an empty PATTERNS section means one of two
+            // different things and the screen has to say which. Either nothing has repeated
+            // yet — good news — or everything here was categorised from timing, and a
+            // heuristic summary describes how an answer was given rather than what was
+            // misunderstood, so there is no text to group.
+            clusteringUnavailable: patterns.isEmpty ? Self.whyNoPatterns(inWindow) : nil)
+    }
+
+    /// Why the patterns section is empty, when it is.
+    static func whyNoPatterns(_ mistakes: [Mistake]) -> String? {
+        let clusterable = mistakes.filter {
+            LexicalVectoriser.isClusterable(classifiedBy: $0.classifiedBy)
+        }
+        if mistakes.isEmpty { return nil }
+        if clusterable.isEmpty {
+            return "None of these were read by a model, so there's no description of the "
+                 + "mistake to group — only how long you took. Patterns need the former."
+        }
+        if clusterable.count < 2 {
+            return "Only one mistake so far has a description to group. Patterns need at "
+                 + "least two that resemble each other."
+        }
+        return "Nothing has repeated closely enough to be a pattern yet."
     }
 
     /// Builds S09 for one pattern, or clears it when the pattern is gone.

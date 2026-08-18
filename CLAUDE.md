@@ -27,8 +27,23 @@ accuracy, and prints a confusion matrix and a warning when over half of all answ
 label. On a conceptual-heavy set the constant-answer behaviour below would have scored well
 under micro accuracy, which would have been measuring the class balance.
 
-**Still to build:** the lexical vectoriser ADR-024 calls for · a producer of
-`learner_trait` rows · trait injection into prompts.
+**Still to build:** a producer of `learner_trait` rows · trait injection into prompts.
+
+**The vectoriser is built and clustering runs** (`LexicalVectoriser`, ADR-024). Two things
+about it are load-bearing:
+
+- **The threshold is 0.35, derived rather than chosen.** Same-idea pairs measure 0.196–0.654,
+  different-idea pairs in the same category 0.030–0.270; the ranges overlap, so 0.35 sits at
+  the midpoint of the one clear gap (0.270→0.435). Inheriting `PatternClusterer`'s 0.82 would
+  have produced zero clusters and no error — a test pins the gap on both sides.
+- **Heuristic-classified mistakes are never clustered.** Their summaries describe how an
+  answer was given, not what was misunderstood, and two for unrelated mistakes score
+  0.785–1.000 against each other. Clustering them would collapse everything no model read
+  into one fabricated pattern, which on this machine is most mistakes.
+
+Clustering re-runs over the **whole** clusterable set, not the unassigned remainder — the
+latter meant a pattern could never grow past its first two members. Pattern uuids are keyed
+on the earliest member for that reason.
 
 **S11 Learner Model is built** (`FeatureLearnerModel`, target 29) and is the first caller
 `LearnerModelPolicy` has ever had. Two departures from the wireframe, both deliberate:

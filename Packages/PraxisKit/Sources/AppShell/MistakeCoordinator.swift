@@ -25,17 +25,20 @@ public final class MistakeCoordinator {
     private let mistakes: MistakeRepository
     private let knowledge: KnowledgeRepository
     private let ai: AIStore
+    private let clock: any Clock
     private let logger = Logger(subsystem: "com.sidhant.praxis", category: "mistakes")
 
     private var drainTask: Task<Void, Never>?
 
     public init(sessions: SessionRepository, items: ItemRepository,
-                mistakes: MistakeRepository, knowledge: KnowledgeRepository, ai: AIStore) {
+                mistakes: MistakeRepository, knowledge: KnowledgeRepository, ai: AIStore,
+                clock: any Clock) {
         self.sessions = sessions
         self.items = items
         self.mistakes = mistakes
         self.knowledge = knowledge
         self.ai = ai
+        self.clock = clock
     }
 
     struct Payload: Codable {
@@ -127,6 +130,101 @@ public final class MistakeCoordinator {
         }
     }
 
+    /// Groups mistakes into patterns (`FR-MIS-04`), and records the trend of each.
+    ///
+    /// Runs after a classification drain rather than on a schedule: a pattern is only ever
+    /// created by a new mistake arriving, so there is nothing to recompute in between.
+    ///
+    /// **Only mistakes a model actually read are clustered.** A heuristic summary describes
+    /// how something was answered, not what was misunderstood, and two of them for unrelated
+    /// mistakes score 0.785–1.000 against each other — clustering them would collapse
+    /// everything the model never read into one confident, fabricated pattern. On this
+    /// machine that is most mistakes, so this exclusion is the difference between an empty
+    /// patterns list and a wrong one.
+    @discardableResult
+    public func clusterPatterns(skillID: Int64? = nil) async -> Int {
+        // **Every clusterable mistake, not just the unassigned ones.** `unclustered` excludes
+        // anything already in a pattern, and clustering only those means a pattern can never
+        // grow: the third instance of a mistake arrives alone, never reaches
+        // `minimumMembers`, and stays unassigned forever while the pattern it belongs to
+        // sits frozen at its original two. Re-clustering the whole set is cheap — these are
+        // hundreds of short strings — and it is the only way membership stays true.
+        let candidates = ((try? await mistakes.mistakes(skillID: skillID, limit: 500)) ?? [])
+            .filter { LexicalVectoriser.isClusterable(classifiedBy: $0.classifiedBy) }
+        guard candidates.count > 1 else { return 0 }
+
+        let vectoriser = LexicalVectoriser()
+        let clusterer = PatternClusterer(threshold: LexicalVectoriser.clusteringThreshold)
+        let clusters = clusterer.cluster(candidates.map { mistake in
+            .init(id: mistake.id, category: mistake.category,
+                  embedding: vectoriser.vector(for: mistake.summary),
+                  summary: mistake.summary)
+        })
+
+        let now = clock.now
+        let byID = Dictionary(candidates.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var written = 0
+
+        for cluster in clusters {
+            let members = cluster.members.compactMap { byID[$0.id] }
+            guard let earliest = members.map(\.createdAt.date).min(),
+                  let latest = members.map(\.createdAt.date).max() else { continue }
+
+            // `FR-MIS-06` lives in the detector, not here: it refuses a direction below its
+            // sample threshold and reports the size it used either way.
+            let reading = TrendDetector().detect(occurrences: members.map(\.createdAt.date),
+                                                 now: now)
+            do {
+                _ = try await mistakes.upsertPattern(
+                    MistakePattern(
+                        id: 0,
+                        // Keyed on the **earliest** member, not the whole membership.
+                        // Membership changes every time the pattern grows, so hashing all of
+                        // it would mint a new pattern on each new instance and orphan the
+                        // old one. The earliest member is already the cluster's anchor —
+                        // `PatternClusterer` takes the label from it — and it is stable as
+                        // the cluster grows.
+                        uuid: Self.patternUUID(anchoredOn: members.map(\.id).min() ?? 0),
+                        skillID: skillID ?? members.first?.skillID,
+                        label: cluster.label, category: cluster.category,
+                        firstSeenAt: Timestamp(earliest), lastSeenAt: Timestamp(latest),
+                        trend: reading.trend, trendSampleSize: reading.sampleSize),
+                    memberIDs: members.map(\.id))
+                written += 1
+            } catch {
+                logger.error("could not write pattern: \(String(describing: error))")
+            }
+        }
+        return written
+    }
+
+    /// A UUID derived from the cluster's earliest member, so clustering is idempotent
+    /// *and* a growing pattern stays the same pattern.
+    ///
+    /// `upsertPattern` keys on the uuid. Minting a fresh one each run would create a new
+    /// pattern on every drain and orphan the old ones with stale counts — S08's occurrence
+    /// numbers would climb without anyone making a new mistake.
+    ///
+    /// If the earliest member is later dismissed or recategorised out, the anchor moves and
+    /// this becomes a different pattern. That is defensible — the thing the pattern was
+    /// named after is gone — and it is the reason the anchor is not the whole membership,
+    /// which would change on every single new instance.
+    static func patternUUID(anchoredOn memberID: Int64) -> UUID {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in String(memberID).utf8 {
+            hash ^= UInt64(byte)
+            hash &*= 0x0000_0100_0000_01b3
+        }
+        var bytes = [UInt8](repeating: 0, count: 16)
+        for offset in 0..<8 {
+            bytes[offset] = UInt8((hash >> (8 * UInt64(offset))) & 0xff)
+            bytes[offset + 8] = UInt8((hash >> (8 * UInt64(7 - offset))) & 0xff)
+        }
+        return UUID(uuid: (bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5],
+                           bytes[6], bytes[7], bytes[8], bytes[9], bytes[10], bytes[11],
+                           bytes[12], bytes[13], bytes[14], bytes[15]))
+    }
+
     /// Works the queue without blocking anything.
     ///
     /// **The handle is cleared when the drain finishes, and that is not incidental.** The
@@ -145,6 +243,9 @@ public final class MistakeCoordinator {
                     mistake drain: \(outcome.succeeded) done, \(outcome.failed) deferred
                     """)
             }
+            // Grouping runs after the drain, in the same background task: a pattern can
+            // only appear because a new mistake did.
+            if outcome.succeeded > 0 { _ = await self?.clusterPatterns() }
             self?.drainTask = nil
         }
     }

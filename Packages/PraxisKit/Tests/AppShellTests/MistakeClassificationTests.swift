@@ -301,6 +301,156 @@ struct MistakeClassificationTests {
         #expect(h.environment.learnerModel.screen?.isEmpty == true)
     }
 
+    /// Attempts for mistakes to hang off. `mistake.attempt_id` cascades from `attempt`, so
+    /// a mistake without one is refused by the schema — which is the rule working.
+    private func seedAttempts(_ h: Harness, _ count: Int) async throws {
+        try await h.environment.database.write { db in
+            let itemID = try Int64.fetchOne(db, sql: "SELECT MIN(id) FROM item")!
+            for index in 1...count {
+                try db.execute(sql: """
+                    INSERT INTO attempt (id, uuid, item_id, started_at, submitted_at,
+                                         latency_ms, is_correct, score, created_at)
+                    VALUES (?, ?, ?, 0, 0, 900, 0, 0, 0)
+                    """, arguments: [index, "seeded-\(index)", itemID])
+            }
+        }
+    }
+
+    // MARK: - Clustering
+
+    /// `FR-MIS-04` end to end: two mistakes describing one misunderstanding become a
+    /// pattern, and that pattern is what S08 and S09 read.
+    @Test("Two mistakes describing the same misunderstanding become one pattern")
+    func clusteringProducesAPattern() async throws {
+        let h = try await harness(); defer { h.cleanUp() }
+        try await seedAttempts(h, 3)
+        let repository = h.environment.mistakeRepository
+        for (index, summary) in [
+            "confused O(n log n) with O(n) when counting the merge step",
+            "mixed up O(n) and O(n log n) while counting merge work",
+        ].enumerated() {
+            try await repository.record(Mistake(
+                id: 0, uuid: UUID(), attemptID: Int64(index + 1), conceptID: 1,
+                skillID: h.skillID, category: .conceptual, summary: summary,
+                classifiedBy: "qwen3:8b"))
+        }
+
+        let written = await h.environment.classification.clusterPatterns()
+        #expect(written == 1)
+
+        await h.environment.mistakes.load()
+        let screen = h.environment.mistakes.screen
+        #expect(screen?.patterns.count == 1)
+        #expect(screen?.patterns.first?.occurrences == 2)
+        // Two occurrences is far under `FR-MIS-06`'s five, so no direction may be claimed.
+        #expect(screen?.patterns.first?.hasDirection == false)
+        #expect(screen?.clusteringUnavailable == nil)
+    }
+
+    /// The finding that changed the design. Heuristic summaries are near-identical text for
+    /// unrelated mistakes, so clustering them would build one confident, fabricated pattern.
+    @Test("Mistakes no model read are never clustered, however alike their text")
+    func heuristicMistakesAreNotClustered() async throws {
+        let h = try await harness(); defer { h.cleanUp() }
+        try await seedAttempts(h, 3)
+        let repository = h.environment.mistakeRepository
+        for (index, summary) in [
+            "Answered in 6s, faster than your 45s median, marked 5/5 confident.",
+            "Answered in 8s, faster than your 40s median, marked 5/5 confident.",
+            "Answered in 12s, faster than your 60s median, marked 5/5 confident.",
+        ].enumerated() {
+            try await repository.record(Mistake(
+                id: 0, uuid: UUID(), attemptID: Int64(index + 1), conceptID: 1,
+                skillID: h.skillID, category: .careless, summary: summary,
+                classifiedBy: "heuristic"))
+        }
+
+        #expect(await h.environment.classification.clusterPatterns() == 0)
+
+        await h.environment.mistakes.load()
+        let screen = h.environment.mistakes.screen
+        #expect(screen?.patterns.isEmpty == true)
+        // And the screen says why, rather than implying nothing has repeated.
+        #expect(screen?.clusteringUnavailable?.contains("no description of the mistake") == true)
+    }
+
+    /// Different misunderstandings must stay apart even inside one category — the only
+    /// comparison the clusterer ever makes.
+    @Test("Different misunderstandings in one category do not merge")
+    func differentMistakesStayApart() async throws {
+        let h = try await harness(); defer { h.cleanUp() }
+        try await seedAttempts(h, 3)
+        let repository = h.environment.mistakeRepository
+        for (index, summary) in [
+            "thought a hash table lookup is O(1) in the worst case",
+            "assumed BFS explores the smallest edge weight first",
+        ].enumerated() {
+            try await repository.record(Mistake(
+                id: 0, uuid: UUID(), attemptID: Int64(index + 1), conceptID: 1,
+                skillID: h.skillID, category: .conceptual, summary: summary,
+                classifiedBy: "qwen3:8b"))
+        }
+        #expect(await h.environment.classification.clusterPatterns() == 0)
+    }
+
+    /// **A pattern has to be able to grow.** Clustering only the unassigned mistakes meant
+    /// the third instance arrived alone, never reached `minimumMembers`, and sat unassigned
+    /// forever while its pattern stayed frozen at two. Found because the idempotency
+    /// mutation below did not fail: the second run had nothing to do, so it proved nothing.
+    @Test("A third instance joins the existing pattern instead of being stranded")
+    func patternsGrow() async throws {
+        let h = try await harness(); defer { h.cleanUp() }
+        try await seedAttempts(h, 3)
+        let repository = h.environment.mistakeRepository
+
+        func record(_ attemptID: Int64, _ summary: String) async throws {
+            try await repository.record(Mistake(
+                id: 0, uuid: UUID(), attemptID: attemptID, conceptID: 1, skillID: h.skillID,
+                category: .procedural, summary: summary, classifiedBy: "qwen3:8b"))
+        }
+        try await record(1, "used <= where the loop should stop one before the end")
+        try await record(2, "used <= in the loop bound so it ran one past the end")
+        await h.environment.classification.clusterPatterns()
+        #expect(try await repository.patterns().first?.occurrences == 2)
+
+        try await record(3, "used <= in the loop bound and it ran one past the end again")
+        await h.environment.classification.clusterPatterns()
+
+        let patterns = try await repository.patterns()
+        // One pattern, now of three — not two patterns, and not a stranded third mistake.
+        #expect(patterns.count == 1)
+        #expect(patterns.first?.occurrences == 3)
+        #expect(try await repository.unclustered().isEmpty)
+    }
+
+    /// Re-running must converge. A fresh uuid per run would mint a new pattern every drain
+    /// and leave the old ones behind with stale counts — S08's numbers would climb without
+    /// anyone making a new mistake.
+    @Test("Clustering twice updates one pattern rather than minting a second")
+    func clusteringIsIdempotent() async throws {
+        let h = try await harness(); defer { h.cleanUp() }
+        try await seedAttempts(h, 3)
+        let repository = h.environment.mistakeRepository
+        for (index, summary) in [
+            "used <= where the loop should stop one before the end",
+            "used <= in the loop bound so it ran one past the end",
+        ].enumerated() {
+            try await repository.record(Mistake(
+                id: 0, uuid: UUID(), attemptID: Int64(index + 1), conceptID: 1,
+                skillID: h.skillID, category: .procedural, summary: summary,
+                classifiedBy: "qwen3:8b"))
+        }
+
+        await h.environment.classification.clusterPatterns()
+        // Members are already assigned, so a second run has nothing unclustered to work on
+        // and the first pattern must survive unchanged.
+        await h.environment.classification.clusterPatterns()
+
+        let patterns = try await repository.patterns()
+        #expect(patterns.count == 1)
+        #expect(patterns.first?.occurrences == 2)
+    }
+
     @Test("A correct answer is not filed as a mistake")
     func correctAnswerFilesNothing() async throws {
         let h = try await harness(); defer { h.cleanUp() }
