@@ -781,6 +781,33 @@ them would collapse everything no model read into one confident, fabricated patt
 this machine that is most mistakes. This is not a workaround for a weak vectoriser: there is
 no description of the mistake in that text, so there is nothing to group.
 
+### Run against the real model, 18 Aug 2026 — and the calibration was wrong
+
+`M6FlowLiveTests` put eight real wrong answers through `classify_mistake` on `qwen3:8b`.
+**Five unrelated mistakes clustered into one pattern.**
+
+The cause was not the threshold. The prompt asks for the false belief as *"treated X as if it
+were Y"*, and the model complies literally — every summary it produced opened with `treated`
+and most contained `as if it were`. The calibration above used hand-written summaries whose
+phrasing varied, so the shared template never appeared in it. Across the 28 pairs of real
+summaries, all unrelated:
+
+| | median | max | at or above 0.35 |
+|---|---|---|---|
+| unweighted | 0.303 | 0.599 | **11 of 28** |
+| IDF fitted to the corpus | 0.027 | 0.152 | **0 of 28** |
+
+A genuine same-idea pair still scores 0.865 weighted. So `LexicalVectoriser.weights(over:)`
+discounts whatever every summary happens to share, and callers that cluster must pass them —
+which matters because the prompt will change and the next template would otherwise bring the
+bug straight back.
+
+**The discount scales with corpus size, and that is not caution.** IDF says "this term is
+everywhere, so it carries no meaning", and with two summaries every shared term is everywhere
+— including the ones that are the whole reason the two belong together. Full IDF on a corpus
+of two crushed exactly those, and two integration tests caught it; the unit test written for
+that case had asserted only `> 0`, which was far too weak to notice.
+
 **Clustering re-runs over the whole set, not the unassigned remainder.** Clustering only
 mistakes with no `pattern_id` meant a pattern could never grow — the third instance arrived
 alone, never reached `minimumMembers`, and stayed unassigned forever while its pattern sat

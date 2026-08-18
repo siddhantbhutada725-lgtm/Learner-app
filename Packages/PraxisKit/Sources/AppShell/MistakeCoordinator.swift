@@ -154,10 +154,18 @@ public final class MistakeCoordinator {
         guard candidates.count > 1 else { return 0 }
 
         let vectoriser = LexicalVectoriser()
+        // **Fitted to these summaries, not to the vectoriser's defaults.** The prompt makes
+        // the model write one sentence shape — "treated X as if it were Y" — and without
+        // discounting what every summary shares, that shape dominates the comparison: five
+        // unrelated mistakes clustered into one pattern the first time this ran against the
+        // real model. IDF over the corpus removes whatever the boilerplate happens to be,
+        // which matters because the prompt will change and the next template would otherwise
+        // bring the bug back.
+        let weights = vectoriser.weights(over: candidates.map(\.summary))
         let clusterer = PatternClusterer(threshold: LexicalVectoriser.clusteringThreshold)
         let clusters = clusterer.cluster(candidates.map { mistake in
             .init(id: mistake.id, category: mistake.category,
-                  embedding: vectoriser.vector(for: mistake.summary),
+                  embedding: vectoriser.vector(for: mistake.summary, weights: weights),
                   summary: mistake.summary)
         })
 

@@ -17,6 +17,12 @@ struct LexicalVectoriserTests {
         zip(vectoriser.vector(for: a), vectoriser.vector(for: b)).reduce(0) { $0 + $1.0 * $1.1 }
     }
 
+    private func weighted(_ a: String, _ b: String,
+                          _ weights: LexicalVectoriser.Weights) -> Double {
+        zip(vectoriser.vector(for: a, weights: weights),
+            vectoriser.vector(for: b, weights: weights)).reduce(0) { $0 + $1.0 * $1.1 }
+    }
+
     // MARK: - Determinism
 
     /// `String.hashValue` is seeded per process, so using it would put the same summary in a
@@ -113,6 +119,92 @@ struct LexicalVectoriserTests {
         let missed = cosine("treated the average case as if it were the worst case",
                             "assumed the average cost was a guarantee about the worst cost")
         #expect(missed < LexicalVectoriser.clusteringThreshold)
+    }
+
+    // MARK: - The template the model actually writes
+
+    /// The eight summaries the real model produced in the M6 flow run. Every one opens
+    /// "treated", because the prompt asks for the false belief as "treated X as if it were
+    /// Y" and the model complies literally.
+    private static let realSummaries = [
+        "treated quicksort's worst-case as if it were its average-case",
+        "treated hash table lookup as if it were array access",
+        "treated midpoint as ceiling of average",
+        "treated hi as if it were lo",
+        "treated merge sort's space as if it were the space for in-place sorting",
+        "treated binary search as if it were a linear search with sorting",
+        "treated the Master Theorem as requiring n^log_b(a) without the regularity condition",
+        "treated suffix automaton states as one per character",
+    ]
+
+    /// **The bug this caught, pinned so it cannot come back.** Unweighted, 11 of these 28
+    /// unrelated pairs cleared the threshold and five of them clustered into one confident,
+    /// meaningless pattern — the failure `PatternClusterer` calls worse than under-merging.
+    @Test("Real model summaries share a template that swamps similarity unweighted")
+    func realSummariesCollideWithoutWeights() {
+        var over = 0
+        for i in Self.realSummaries.indices {
+            for j in (i + 1)..<Self.realSummaries.count where
+                cosine(Self.realSummaries[i], Self.realSummaries[j])
+                    >= LexicalVectoriser.clusteringThreshold {
+                over += 1
+            }
+        }
+        #expect(over > 5, "the template no longer collides; re-check the calibration")
+    }
+
+    @Test("Weights fitted to the corpus keep every unrelated pair apart")
+    func idfSeparatesRealSummaries() {
+        let weights = vectoriser.weights(over: Self.realSummaries)
+        for i in Self.realSummaries.indices {
+            for j in (i + 1)..<Self.realSummaries.count {
+                let score = weighted(Self.realSummaries[i], Self.realSummaries[j], weights)
+                #expect(score < LexicalVectoriser.clusteringThreshold,
+                        "\(score): \(Self.realSummaries[i]) || \(Self.realSummaries[j])")
+            }
+        }
+    }
+
+    /// Discounting the boilerplate must not discount the meaning with it.
+    @Test("A genuine same-idea pair still clusters once the template is discounted")
+    func idfKeepsGenuinePairsTogether() {
+        let pair = "treated the average case as if it were the worst case"
+        let weights = vectoriser.weights(over: Self.realSummaries + [pair])
+        let score = weighted("treated quicksort's worst-case as if it were its average-case",
+                             pair, weights)
+        #expect(score > LexicalVectoriser.clusteringThreshold)
+        #expect(score > 0.5, "\(score) is too close to the line to be safe")
+    }
+
+    /// **With two mistakes, every shared term is in both** — including the ones that are the
+    /// whole reason the two belong together. Full IDF crushes them and makes the only pair
+    /// you have look unrelated, which is why the discount scales with corpus size.
+    ///
+    /// The first version of this test asserted only `> 0`, which was far too weak to notice:
+    /// two integration tests caught the regression instead.
+    @Test("A genuine pair still clusters when it is the whole corpus")
+    func smallCorpusStillClusters() {
+        let a = "treated the average case as if it were the worst case"
+        let b = "treated the average cost as if it were a guarantee about the worst"
+        let weights = vectoriser.weights(over: [a, b])
+        let score = weighted(a, b, weights)
+        #expect(score >= LexicalVectoriser.clusteringThreshold,
+                "\(score) — a pair that is the entire corpus was discounted apart")
+    }
+
+    /// The discount has to be almost absent at two summaries and full at eight, or one of
+    /// the two failure modes returns.
+    @Test("The discount scales with how much corpus there is to learn from")
+    func discountScalesWithCorpus() {
+        let shared = "treated the average case as if it were the worst case"
+        let pair = vectoriser.weights(over: [shared, "treated hi as if it were lo"])
+        let many = vectoriser.weights(over: Self.realSummaries)
+
+        // "treated" is in every document of both corpora. It should barely be discounted in
+        // the small one and heavily in the large one.
+        let bucket = LexicalVectoriser.bucket("treated", 512)
+        #expect(pair.perBucket[bucket] > 0.7)
+        #expect(many.perBucket[bucket] < 0.2)
     }
 
     // MARK: - The exclusion

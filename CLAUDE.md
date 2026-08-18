@@ -61,6 +61,25 @@ has to earn its way up. **A belief the learner edited is never overwritten**, th
 **The vectoriser is built and clustering runs** (`LexicalVectoriser`, ADR-024). Two things
 about it are load-bearing:
 
+**`M6FlowLiveTests` runs the whole flow against the real model** and is how the clustering
+bug below was found:
+
+```bash
+PRAXIS_RUN_FLOW=1 swift test --package-path Packages/PraxisKit --filter M6FlowLiveTests
+```
+
+Last run: **3/8 agreement** with a human reading, six of eight answers `conceptual` — the
+constant-answer behaviour the 203-case eval measured, reproduced end to end. Clustering
+correctly produces **no patterns** from eight genuinely different mistakes.
+
+**Clustering must pass `weights` fitted to the corpus.** The prompt asks for summaries as
+"treated X as if it were Y" and the model complies literally, so every real summary shares
+that boilerplate — unweighted, 11 of 28 unrelated pairs cleared the threshold and five
+clustered into one meaningless pattern. IDF fitted to the corpus takes those 28 pairs to a
+maximum of 0.152 while a genuine pair still scores 0.865. The discount **scales with corpus
+size**: with two summaries every shared term is in both, so full IDF crushes the words that
+make a pair a pair.
+
 - **The threshold is 0.35, derived rather than chosen.** Same-idea pairs measure 0.196–0.654,
   different-idea pairs in the same category 0.030–0.270; the ranges overlap, so 0.35 sits at
   the midpoint of the one clear gap (0.270→0.435). Inheriting `PatternClusterer`'s 0.82 would

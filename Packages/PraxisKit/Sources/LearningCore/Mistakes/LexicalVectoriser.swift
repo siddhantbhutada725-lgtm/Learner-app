@@ -44,9 +44,20 @@ public struct LexicalVectoriser: Sendable {
     /// while looking deliberate. Deriving it from the gap is the difference between a chosen
     /// number and a plausible one.
     ///
-    /// **The margins are thin — about 0.08 on each side — and the sample is small.** This
-    /// should be re-measured once real summaries accumulate, and it is pinned by tests so a
-    /// tokeniser change cannot move the distribution out from under it.
+    /// **Re-measured against real model output, and it held — but only with `weights`.**
+    /// Running the M6 flow produced eight summaries and every one of them opened "treated";
+    /// across their 28 pairs, all unrelated, the unweighted similarity ran to a median of
+    /// 0.303 with **11 pairs at or above this threshold**. Five of them clustered into one
+    /// confident, meaningless pattern.
+    ///
+    /// With IDF fitted to the corpus, the same 28 pairs run to a median of 0.027 and a
+    /// maximum of 0.152 — none above the threshold — while a genuine same-idea pair still
+    /// scores 0.865. The separation is far wider than the hand-written calibration suggested,
+    /// which is why the number did not move; what moved is that the comparison is now made
+    /// against the right distribution.
+    ///
+    /// **Callers that cluster must pass fitted `weights`.** Without them this threshold is
+    /// calibrated against text nobody writes.
     public static let clusteringThreshold = 0.35
 
     /// Whether a summary carries anything worth clustering.
@@ -85,35 +96,97 @@ public struct LexicalVectoriser: Sendable {
         self.nGramWeight = nGramWeight
     }
 
+    /// Per-bucket weights that discount whatever every summary happens to share.
+    ///
+    /// **The prompt makes the model write one sentence shape**, and that shape was quietly
+    /// dominating similarity. `classify_mistake` asks for the false belief as *"treated X as
+    /// if it were Y"*, and the model complies literally — so five entirely unrelated
+    /// mistakes came back sharing `treated`, `if` and `were`, and clustered into one
+    /// confident pattern. Found by running the flow against the real model; the threshold
+    /// had been calibrated on hand-written summaries whose phrasing varied.
+    ///
+    /// Inverse document frequency fixes it without hardcoding this prompt's wording: a term
+    /// in every summary carries almost no weight, whatever it is. That matters because the
+    /// prompt will change and the next template would otherwise reintroduce the same bug.
+    public struct Weights: Sendable, Equatable {
+        let perBucket: [Double]
+        public init(perBucket: [Double]) { self.perBucket = perBucket }
+    }
+
+    /// Corpus size at which document frequency is trusted completely.
+    ///
+    /// **Below it the discount is scaled down, and that is not caution — it is the only
+    /// honest reading.** IDF says "this term is everywhere, so it carries no meaning", and
+    /// with two summaries in the corpus *every* shared term is everywhere, including the
+    /// ones that are the whole reason the two belong together. Full IDF on a corpus of two
+    /// crushed exactly the words that make a genuine pair a pair, and two integration tests
+    /// caught it.
+    public static let corpusForFullDiscount = 8.0
+
+    /// Fits weights to the summaries actually being compared.
+    ///
+    /// Smoothed — `log((N + 1) / (df + 0.5))` rather than plain `log(N / df)` — and then
+    /// interpolated toward 1 by how much corpus there is to learn from. At eight summaries
+    /// or more the discount is applied in full; at two it barely moves, because at two there
+    /// is nothing to distinguish boilerplate from meaning.
+    public func weights(over corpus: [String]) -> Weights {
+        guard !corpus.isEmpty else {
+            return Weights(perBucket: [Double](repeating: 1, count: dimensions))
+        }
+        var documentFrequency = [Double](repeating: 0, count: dimensions)
+        for text in corpus {
+            var seen = Set<Int>()
+            for (feature, _) in Self.features(in: text, characterNGram: characterNGram) {
+                seen.insert(Self.bucket(feature, dimensions))
+            }
+            for bucket in seen { documentFrequency[bucket] += 1 }
+        }
+        let count = Double(corpus.count)
+        let strength = min(count / Self.corpusForFullDiscount, 1)
+        return Weights(perBucket: documentFrequency.map {
+            let idf = max(log((count + 1) / ($0 + 0.5)), 0)
+            return max(1 + strength * (idf - 1), 0)
+        })
+    }
+
     /// An L2-normalised term-frequency vector, so `PatternClusterer`'s cosine is a plain dot
     /// product and length carries no signal — a long summary and a short one about the same
     /// thing must not be pushed apart for being different lengths.
-    public func vector(for text: String) -> [Double] {
+    public func vector(for text: String, weights: Weights? = nil) -> [Double] {
         var counts = [Double](repeating: 0, count: dimensions)
-        let words = Self.tokens(in: text)
-
-        for word in words {
-            counts[Self.bucket(word, dimensions)] += 1
+        for (feature, weight) in Self.features(in: text, characterNGram: characterNGram,
+                                                nGramWeight: nGramWeight) {
+            counts[Self.bucket(feature, dimensions)] += weight
         }
-        if characterNGram > 1 {
-            for word in words {
-                // Padded so a short word still yields the n-grams that identify it.
-                let padded = "^\(word)$"
-                guard padded.count >= characterNGram else {
-                    counts[Self.bucket(padded, dimensions)] += nGramWeight
-                    continue
-                }
-                let characters = Array(padded)
-                for start in 0...(characters.count - characterNGram) {
-                    let gram = String(characters[start..<(start + characterNGram)])
-                    counts[Self.bucket(gram, dimensions)] += nGramWeight
-                }
-            }
+        if let weights {
+            for bucket in counts.indices { counts[bucket] *= weights.perBucket[bucket] }
         }
 
         let norm = sqrt(counts.reduce(0) { $0 + $1 * $1 })
         guard norm > 0 else { return counts }
         return counts.map { $0 / norm }
+    }
+
+    /// Words and their character n-grams, with the weight each contributes.
+    static func features(in text: String, characterNGram: Int,
+                         nGramWeight: Double = 1) -> [(String, Double)] {
+        let words = tokens(in: text)
+        var features = words.map { ($0, 1.0) }
+        guard characterNGram > 1 else { return features }
+
+        for word in words {
+            // Padded so a short word still yields the n-grams that identify it.
+            let padded = "^\(word)$"
+            guard padded.count >= characterNGram else {
+                features.append((padded, nGramWeight)); continue
+            }
+            let characters = Array(padded)
+            for start in 0...(characters.count - characterNGram) {
+                features.append((String(characters[start..<(start + characterNGram)]),
+                                 nGramWeight))
+            }
+        }
+        return features
     }
 
     /// Lowercased words, punctuation dropped, stopwords removed.
