@@ -21,6 +21,7 @@ public final class MistakeStore {
     private let logger = Logger(subsystem: "com.sidhant.praxis", category: "mistakes")
 
     public private(set) var screen: MistakesScreenModel?
+    public private(set) var patternDetail: PatternDetailModel?
 
     public init(mistakes: MistakeRepository, knowledge: KnowledgeRepository,
                 clock: any Clock) {
@@ -84,6 +85,83 @@ public final class MistakeStore {
                 ? "Grouping mistakes into patterns isn't running yet, so repeats aren't "
                 + "collected here."
                 : nil)
+    }
+
+    /// Builds S09 for one pattern, or clears it when the pattern is gone.
+    ///
+    /// **This is the first thing in the app that has ever called `RemediationPolicy`.** The
+    /// policy has shipped since the M6 domain landed, with its own tests, and nothing
+    /// consumed it — the decision it makes (drill, re-teach, or leave alone) is exactly the
+    /// question a pattern detail screen exists to answer, so it is decided here rather than
+    /// re-derived in the view.
+    public func loadPattern(id: Int64) async {
+        let now = clock.now
+        // `try?` flattens the repository's optional, so a missing pattern and a failed read
+        // land in the same branch. Both mean the same thing to this screen: nothing to show.
+        guard let pattern = try? await mistakes.pattern(id: id) else {
+            patternDetail = nil
+            return
+        }
+        let members = (try? await mistakes.mistakes(patternID: id)) ?? []
+
+        var conceptNames: [Int64: String] = [:]
+        for conceptID in Set(members.compactMap(\.conceptID)) {
+            conceptNames[conceptID] = (try? await knowledge.concept(id: conceptID))??.name
+        }
+        var skillName: String?
+        if let skillID = pattern.skillID {
+            skillName = (try? await knowledge.skills())?.first { $0.id == skillID }?.name
+        }
+
+        // The concept most of the instances share, which is what a drill or a re-teach would
+        // be aimed at. Nil when they are spread across concepts — a pattern that spans four
+        // topics has no single thing to re-teach.
+        let conceptID = Self.dominantConcept(members)
+
+        patternDetail = PatternDetailModel(
+            label: pattern.label,
+            category: pattern.category,
+            skillName: skillName,
+            occurrences: pattern.occurrences,
+            firstSeenLabel: Self.relative(pattern.firstSeenAt.date, now: now),
+            lastSeenLabel: Self.relative(pattern.lastSeenAt.date, now: now),
+            trend: pattern.trend,
+            trendSampleSize: pattern.trendSampleSize,
+            isResolved: pattern.isResolved,
+            remedy: .init(RemediationPolicy().action(for: pattern, conceptID: conceptID),
+                          category: pattern.category),
+            instances: members.map { mistake in
+                .init(id: mistake.id, summary: mistake.summary, category: mistake.category,
+                      conceptName: mistake.conceptID.flatMap { conceptNames[$0] } ?? nil,
+                      whenLabel: Self.relative(mistake.createdAt.date, now: now),
+                      isApproximate: mistake.classifiedBy == "heuristic",
+                      isUserSet: mistake.userOverride)
+            },
+            weekly: Self.weekly(members, now: now))
+    }
+
+    /// The concept a majority of instances sit on, or nil when they are spread out.
+    static func dominantConcept(_ members: [Mistake]) -> Int64? {
+        let ids = members.compactMap(\.conceptID)
+        guard !ids.isEmpty else { return nil }
+        let counts = Dictionary(ids.map { ($0, 1) }, uniquingKeysWith: +)
+        guard let (best, count) = counts.max(by: { $0.value < $1.value }) else { return nil }
+        // A bare plurality is not a target. Aiming a re-teach at a concept that accounts for
+        // three of eight instances spends a session segment on the wrong thing.
+        return Double(count) / Double(ids.count) > 0.5 ? best : nil
+    }
+
+    /// Occurrences per week over the last six, oldest first.
+    static func weekly(_ members: [Mistake], now: Date, weeks: Int = 6) -> [Int] {
+        guard !members.isEmpty else { return [] }
+        var buckets = Array(repeating: 0, count: weeks)
+        for member in members {
+            let age = now.timeIntervalSince(member.createdAt.date)
+            guard age >= 0 else { buckets[weeks - 1] += 1; continue }
+            let index = weeks - 1 - Int(age / (7 * 86_400))
+            if index >= 0 { buckets[index] += 1 }
+        }
+        return buckets
     }
 
     // MARK: - What the learner does to it

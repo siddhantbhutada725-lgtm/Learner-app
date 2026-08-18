@@ -254,6 +254,24 @@ public struct RootView: View {
                 })
                 .task { await environment.mistakes.load() }
 
+        case .mistakePattern(let patternID):
+            PatternDetailView(
+                model: environment.mistakes.patternDetail,
+                onRecategorise: { mistakeID, category in
+                    Task {
+                        await environment.mistakes.recategorise(mistakeID: mistakeID,
+                                                                as: category)
+                        await environment.mistakes.loadPattern(id: patternID)
+                    }
+                },
+                onDismiss: { mistakeID in
+                    Task {
+                        await environment.mistakes.dismiss(mistakeID: mistakeID)
+                        await environment.mistakes.loadPattern(id: patternID)
+                    }
+                })
+                .task(id: patternID) { await environment.mistakes.loadPattern(id: patternID) }
+
         default:
             ContentUnavailableView(
                 "Not built yet",

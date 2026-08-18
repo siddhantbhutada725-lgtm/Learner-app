@@ -27,8 +27,7 @@ accuracy, and prints a confusion matrix and a warning when over half of all answ
 label. On a conceptual-heavy set the constant-answer behaviour below would have scored well
 under micro accuracy, which would have been measuring the class balance.
 
-**Still to build:** the lexical vectoriser ADR-024 calls for · S09 Pattern Detail ·
-S11 Learner Model.
+**Still to build:** the lexical vectoriser ADR-024 calls for · S11 Learner Model.
 
 **S08 Mistakes is built** (`FeatureMistakes`, target 28), with `MistakeStore` behind it and a
 `RootView` branch. Its whole design problem is that most of what it shows is uncertain, so
@@ -37,6 +36,18 @@ alone, and **how many wrong answers produced no row at all**. The classifier dec
 than guessing, so the ledger is systematically shorter than the list of wrong answers — a
 screen that did not say so would read as a complete record of your errors while being a
 partial one. Both caveats sit above the fold; burying them under a scroll defeats saying them.
+
+**S09 Pattern Detail is built**, and it is the first thing in the app that has ever called
+`RemediationPolicy` — the policy shipped with the M6 domain and nothing consumed it. Its
+organising question is *what should I do about this*, not *what is this*, so the remedy is
+first and the instances last. The distinction that earns the screen is drill versus
+re-teach: drilling a conceptual gap produces more evidence of the misunderstanding, so those
+patterns say "more questions won't fix this one" and offer a re-teach instead. Doing nothing
+is a third real answer and renders with no button at all.
+
+**Until the vectoriser lands, S09 is unreachable in normal use** — nothing produces patterns,
+so S08's list is always empty and there is nothing to open. The screen handles a missing
+pattern as a genuine state rather than a defensive branch.
 
 **One gap, stated rather than papered over:** deleting the `case .mistakes:` branch from
 `RootView` fails no test. The store→model path is covered and the last hop is not —
@@ -115,11 +126,17 @@ on a wrong pick, mutation-tested. The M4 lesson a fourth time.
 Still unlooked-at: S03, S04, S05, S15, S19, S14, S17 — add fixtures to
 `ScreenSnapshotTests` and they render.
 
-**A design note from the first look, not yet acted on:** on S01 the primary action ("Start",
-a grey pill) is visually *weaker* than the secondary ones ("Review"/"Drill", accent blue),
-which inverts the one-obvious-action principle the screen is built around. The skill name
-also never appears on the card — with more than one skill you cannot tell what you are about
-to study.
+**⚠️ These images cannot show emphasis, and one earlier finding was wrong because of it.**
+AppKit draws controls inactive unless the *application* is active, and a test runner never
+is — so `.borderedProminent` renders as a grey pill. Overriding `NSWindow.isKeyWindow` was
+tried and does not change it; activating the app would steal focus to take a screenshot.
+**The earlier note that "on S01 the primary action is visually weaker than the secondary
+ones" was an artifact of this harness** — `Start` is `.borderedProminent` at
+`.controlSize(.large)`. Layout, wording, truncation, contrast and dark mode are faithful;
+accent tint is not.
+
+**A design note that does survive:** the skill name never appears on S01's card — with more
+than one skill you cannot tell what you are about to study.
 
 **M5's code is complete** — every roadmap bullet shipped. Schema for M5 was **v006**.
 

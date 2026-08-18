@@ -30,6 +30,19 @@ import LearningCore
 /// rasterisation depends on the host's fonts and appearance, and a milestone gate that can
 /// fail because a system font was retuned is a gate that gets switched off.
 ///
+/// ## One thing these images cannot show
+///
+/// **`.borderedProminent` renders as a grey pill here, not an accent-filled one.** AppKit
+/// draws controls in their inactive state unless the *application* is active, and a test
+/// runner never is — overriding `NSWindow.isKeyWindow` was tried and does not change it, and
+/// activating the app would steal the user's focus to take a screenshot.
+///
+/// So **do not read emphasis off these images.** The first review of S01 recorded "the
+/// primary action is visually weaker than the secondary ones" as a design defect; `Start` is
+/// `.borderedProminent` with `.controlSize(.large)` and the finding was an artifact of this
+/// harness. Layout, wording, truncation, contrast and dark-mode legibility are faithful.
+/// Accent tint is not.
+///
 /// ```bash
 /// PRAXIS_SNAPSHOT=1 swift test --package-path Packages/PraxisKit --filter ScreenSnapshot
 /// ```
@@ -265,6 +278,75 @@ struct ScreenSnapshotTests {
     func mistakesEmpty() throws {
         try snapshot(MistakesView(model: MistakesScreenModel(windowLabel: "All skills")),
                      name: "S08-mistakes-empty")
+    }
+
+    // MARK: - S09 Pattern Detail
+
+    private func instances(_ count: Int, category: MistakeCategory = .procedural,
+                           approximate: Bool = false) -> [PatternDetailModel.Instance] {
+        let summaries = [
+            "Used <= where the loop should stop one before the end",
+            "Answered in 6s, faster than your 45s median, marked 5/5 confident.",
+            "Set hi = mid instead of mid - 1 and the range never shrank",
+            "Counted the pivot twice when partitioning",
+            "Took the inclusive end of a slice as exclusive",
+        ]
+        return (0..<count).map { index in
+            // Clustering groups by category, so an instance never disagrees with its
+            // pattern — a fixture where they differ tests a state that cannot occur.
+            .init(id: Int64(100 + index), summary: summaries[index % summaries.count],
+                  category: category, conceptName: "Binary Search",
+                  whenLabel: index == 0 ? "yesterday" : "\(index + 1) days ago",
+                  isApproximate: approximate && index % 2 == 1,
+                  isUserSet: index == 2)
+        }
+    }
+
+    /// A procedural pattern over the threshold: the remedy is practice.
+    @Test("S09 Pattern Detail — a drillable pattern with a trend")
+    func patternDrill() throws {
+        let model = PatternDetailModel(
+            label: "Off-by-one in loop bounds", category: .procedural, skillName: "DSA",
+            occurrences: 9, firstSeenLabel: "3 Jun", lastSeenLabel: "yesterday",
+            trend: .worsening, trendSampleSize: 9,
+            remedy: .init(.drill(conceptID: 1, items: 5), category: .procedural),
+            instances: instances(5, approximate: true),
+            weekly: [1, 1, 2, 3, 5, 7])
+        try snapshot(PatternDetailView(model: model), name: "S09-pattern-drill")
+    }
+
+    /// The case the policy exists for: drilling this would make it worse, so the remedy is
+    /// to teach it again instead.
+    @Test("S09 Pattern Detail — a conceptual pattern gets re-taught, not drilled")
+    func patternReteach() throws {
+        let model = PatternDetailModel(
+            label: "Treats the average case as a guarantee", category: .conceptual,
+            skillName: "DSA", occurrences: 6, firstSeenLabel: "21 Jun",
+            lastSeenLabel: "4 hours ago", trend: .flat, trendSampleSize: 6,
+            remedy: .init(.reteach(conceptID: 2), category: .conceptual),
+            instances: instances(3, category: .conceptual),
+            weekly: [0, 2, 1, 1, 1, 1])
+        try snapshot(PatternDetailView(model: model), name: "S09-pattern-reteach")
+    }
+
+    /// Below the trend threshold and below the drill threshold — the screen has to say how
+    /// much more is needed rather than only refusing (`FR-MIS-06`).
+    @Test("S09 Pattern Detail — too few occurrences to claim anything")
+    func patternTooEarly() throws {
+        let model = PatternDetailModel(
+            label: "Misreading constraint bounds", category: .misread, skillName: "DSA",
+            occurrences: 2, firstSeenLabel: "2 Aug", lastSeenLabel: "yesterday",
+            trend: .unknown, trendSampleSize: 2,
+            remedy: .init(.leaveAlone(why: "only 2 so far — too early to re-teach"),
+                          category: .misread),
+            instances: instances(2, category: .misread),
+            weekly: [0, 0, 0, 0, 1, 1])
+        try snapshot(PatternDetailView(model: model), name: "S09-pattern-too-early")
+    }
+
+    @Test("S09 Pattern Detail — a pattern that is no longer there")
+    func patternMissing() throws {
+        try snapshot(PatternDetailView(model: nil), name: "S09-pattern-missing")
     }
 
     // MARK: - Rendering

@@ -252,6 +252,28 @@ public actor MistakeRepository {
         }
     }
 
+    /// One pattern by id, for S09.
+    public func pattern(id: Int64) async throws -> MistakePattern? {
+        try await patterns(includeResolved: true).first { $0.id == id }
+    }
+
+    /// The mistakes that make up a pattern, newest first.
+    ///
+    /// Includes dismissed ones behind a flag: a dismissed mistake still happened, and a
+    /// pattern's history reading differently depending on what you have since hidden would
+    /// make the occurrence count impossible to reconcile with the list under it.
+    public func mistakes(patternID: Int64, includeDismissed: Bool = false,
+                         limit: Int = 100) async throws -> [Mistake] {
+        try await database.read { db in
+            var sql = "SELECT * FROM mistake WHERE pattern_id = ?"
+            var arguments: StatementArguments = [patternID]
+            if !includeDismissed { sql += " AND dismissed_at IS NULL" }
+            sql += " ORDER BY created_at DESC LIMIT ?"
+            arguments += [limit]
+            return try Row.fetchAll(db, sql: sql, arguments: arguments).map(Self.mistake)
+        }
+    }
+
     public func patterns(skillID: Int64? = nil,
                          includeResolved: Bool = false) async throws -> [MistakePattern] {
         try await database.read { db in

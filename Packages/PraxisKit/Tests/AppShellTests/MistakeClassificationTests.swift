@@ -193,6 +193,43 @@ struct MistakeClassificationTests {
         #expect(screen?.isEmpty == false)
     }
 
+    /// S09 is the first thing in the app that calls `RemediationPolicy`. The policy has
+    /// shipped with its own tests since the M6 domain landed and nothing consumed it — so
+    /// the assertion that matters is that opening a pattern actually produces its decision.
+    @Test("S09 decides what to do about a pattern, through the shipped policy")
+    func patternDetailUsesTheRemediationPolicy() async throws {
+        let h = try await harness(); defer { h.cleanUp() }
+        await h.environment.session.start(skillID: h.skillID, minutes: 25, skillName: "DSA")
+        await toFirstQuestion(h)
+        await answer(h, correct: false)
+        await h.environment.classification.awaitDrain()
+
+        let mistakes = try await h.environment.mistakeRepository.mistakes()
+        let patternID = try await h.environment.mistakeRepository.upsertPattern(
+            MistakePattern(id: 0, uuid: UUID(), skillID: h.skillID,
+                           label: "Answers a different question than the one asked",
+                           category: .misread, firstSeenAt: Timestamp(millis: 0),
+                           lastSeenAt: Timestamp(millis: 0)),
+            memberIDs: mistakes.map(\.id))
+
+        await h.environment.mistakes.loadPattern(id: patternID)
+        let detail = h.environment.mistakes.patternDetail
+        #expect(detail?.label == "Answers a different question than the one asked")
+        #expect(detail?.instances.count == 1)
+        // `misread` needs re-teaching and one occurrence is under the threshold, so the
+        // honest answer is to do nothing yet — not a drill button.
+        #expect(detail?.remedy.kind == .leaveAlone)
+        #expect(detail?.remedy.actionLabel == nil)
+        #expect(detail?.hasDirection == false)
+    }
+
+    @Test("Opening a pattern that is gone clears the screen rather than showing a stale one")
+    func missingPatternClears() async throws {
+        let h = try await harness(); defer { h.cleanUp() }
+        await h.environment.mistakes.loadPattern(id: 999)
+        #expect(h.environment.mistakes.patternDetail == nil)
+    }
+
     @Test("A correct answer is not filed as a mistake")
     func correctAnswerFilesNothing() async throws {
         let h = try await harness(); defer { h.cleanUp() }
