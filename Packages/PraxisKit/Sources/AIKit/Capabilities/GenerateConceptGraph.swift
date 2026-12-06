@@ -63,7 +63,7 @@ public struct ConceptGraphGenerator: Sendable {
     }
 
     public func generate(skillName: String, goal: String?, depth: String = "practical working depth",
-                         targetCount: Int = 25, existing: [String] = [],
+                         targetCount: Int = 8, existing: [String] = [],
                          context: RoutingContext) async throws -> Result {
         let rendered = try await prompts.render("generate_concept_graph", values: [
             "skill_name": skillName,
@@ -75,9 +75,10 @@ public struct ConceptGraphGenerator: Sendable {
 
         let request = CompletionRequest(
             model: "", messages: [.init(role: .user, content: rendered.text)],
-            // Generous: a 25-concept graph with summaries is a lot of tokens, and a graph
-            // truncated mid-array is a graph that fails validation for the wrong reason.
-            maxOutputTokens: 4096, temperature: 0.2, timeout: 180)
+            // A compact first-pass graph keeps local models responsive. Asking an 8B CPU
+            // model for a full syllabus routinely exceeds the user's patience before any
+            // reviewable result appears.
+            maxOutputTokens: 1024, temperature: 0.2, timeout: 240)
 
         let response = try await dispatcher.dispatch(
             capability: .generateConceptGraph, request: request, context: context)
@@ -95,7 +96,7 @@ public struct ConceptGraphGenerator: Sendable {
                         .init(role: .user, content: rendered.text),
                         .init(role: .assistant, content: response.text),
                         .init(role: .user, content: complaint),
-                    ], maxOutputTokens: 4096, temperature: 0, timeout: 180)
+                    ], maxOutputTokens: 1024, temperature: 0, timeout: 240)
                 return try await dispatcher.dispatch(capability: .generateConceptGraph,
                                                      request: repairRequest,
                                                      context: context).text

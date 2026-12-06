@@ -1,4 +1,4 @@
-<!-- version: v1 -->
+<!-- version: v2 -->
 Break a skill into the concepts someone must learn, and the order they must learn them in.
 
 SKILL         {{skill_name}}
@@ -9,7 +9,8 @@ ALREADY HAVE  {{existing_concepts}}
 WHAT A CONCEPT IS
   One idea that can be taught in a sitting and tested on its own. "Binary search" is a
   concept. "Algorithms" is a syllabus. "The `bisect` module" is a detail.
-  Aim for {{target_count}} concepts. Fewer good ones beats more thin ones.
+  Aim for {{target_count}} concepts. Fewer good ones beats more thin ones. For each
+  summary, use one short sentence of at most 10 words.
 
   Each needs a `summary` that states the idea itself, not the topic. Write the sentence
   someone could be quizzed against. "Divides a sorted range in half each step, so lookup

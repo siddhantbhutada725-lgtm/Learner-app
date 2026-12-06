@@ -2,6 +2,7 @@ import Foundation
 import CryptoKit
 import LearningCore
 import OSLog
+import Security
 
 /// Where the backup encryption key lives.
 ///
@@ -43,28 +44,65 @@ public actor KeyStore {
         if let cached { return cached }
 
         let key: SymmetricKey
-        do {
-            key = try keychainKey()
-            status = Status(storage: .keychain, reason: nil)
-        } catch let error as Keychain.Failure {
-            // -34018 is the ad-hoc-signing case specifically. Anything else is a real
-            // keychain problem and should not be papered over.
-            guard case .unexpectedStatus(let code) = error, code == -34018 else { throw error }
-
-            logger.warning("""
-                keychain unavailable (errSecMissingEntitlement) — falling back to a container \
-                key file. Install an Apple Development certificate to restore keychain storage.
-                """)
+        if Self.isTestHarness(ProcessInfo.processInfo.environment)
+            || Self.isTestProcess(ProcessInfo.processInfo) {
             key = try fileKey()
             status = Status(
                 storage: .containerFile,
-                reason: "This build is ad-hoc signed, so macOS denies it keychain access. "
-                      + "Add an Apple ID in Xcode › Settings › Accounts and rebuild to fix it."
+                reason: "The test harness uses an isolated container key file."
             )
+        } else {
+            do {
+                key = try keychainKey()
+                status = Status(storage: .keychain, reason: nil)
+            } catch let error as Keychain.Failure {
+                guard case .unexpectedStatus(let code) = error,
+                      Self.canUseContainerFallback(for: code) else { throw error }
+
+                logger.warning("""
+                    keychain unavailable (status \(code)) — falling back to a container \
+                    key file. Install an Apple Development certificate to restore keychain storage.
+                    """)
+                key = try fileKey()
+                status = Status(
+                    storage: .containerFile,
+                    reason: "macOS denied keychain access in this environment. "
+                          + "Add an Apple ID in Xcode › Settings › Accounts and rebuild to restore it."
+                )
+            }
         }
 
         cached = key
         return key
+    }
+
+    static func isTestHarness(_ environment: [String: String]) -> Bool {
+        environment["XCTestConfigurationFilePath"] != nil
+            || environment["XCTestBundlePath"] != nil
+            || environment["SWIFT_TESTING_ENABLED"] == "1"
+    }
+
+    static func isTestProcess(_ process: ProcessInfo) -> Bool {
+        let executable = process.arguments.first?.lowercased()
+            ?? process.processName.lowercased()
+        if isTestExecutable(executable) { return true }
+        return process.arguments.contains { isTestExecutable($0.lowercased()) }
+    }
+
+    static func isTestExecutable(_ executable: String) -> Bool {
+        executable.contains("xctest")
+            || executable.contains("swift-testing")
+            || executable.contains("swiftpm")
+            || executable.contains("swiftpm-testing")
+            || executable.contains("/.build/")
+            || executable.contains("/praxiskit.tests/")
+    }
+
+    static func canUseContainerFallback(for status: OSStatus) -> Bool {
+        // -34018: ad-hoc signing has no keychain entitlement.
+        // -128: the user or an interactive prompt canceled access.
+        // -25308: the process is not permitted to interact with the keychain.
+        status == -34018 || status == -128 || status == -25308
     }
 
     // MARK: - Backends

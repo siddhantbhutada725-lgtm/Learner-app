@@ -46,7 +46,14 @@ public actor LaunchSequence {
         defer { Signposts.launch.endInterval("launch checks", state) }
 
         let start = ContinuousClock.now
-        let wasClean = (try? await readFlag()) ?? false
+        let previousShutdown: Bool?
+        do {
+            previousShutdown = try await readFlag()
+        } catch {
+            logger.error("could not read clean-shutdown flag: \(error.localizedDescription)")
+            previousShutdown = false
+        }
+        let wasClean = previousShutdown ?? true
         try? await setFlag(false)
 
         var report = LaunchReport(
@@ -56,7 +63,7 @@ public actor LaunchSequence {
             checkDuration: .zero
         )
 
-        if !wasClean {
+        if previousShutdown == false {
             logger.warning("previous run did not shut down cleanly — checking integrity")
             report.integrity = try? await database.integrityCheck()
 
@@ -83,12 +90,12 @@ public actor LaunchSequence {
 
     // MARK: - Flag
 
-    private func readFlag() async throws -> Bool {
+    private func readFlag() async throws -> Bool? {
         try await database.read { db in
-            let value = try String.fetchOne(
+            guard let value = try String.fetchOne(
                 db, sql: "SELECT value_json FROM setting WHERE key = ?",
                 arguments: [Self.flagKey]
-            )
+            ) else { return nil }
             return value == "true"
         }
     }

@@ -24,7 +24,7 @@ metrics and UI tests where Swift Testing doesn't yet reach.
 
 ```
                     ▲
-        6 UI tests  │  critical flows only          ~3 min
+        1 UI test   │  new-skill generation flow
                     │
       40 integration│  DB, migrations, pipeline     ~45 s
                     │
@@ -278,46 +278,30 @@ Additional scenarios, scripted:
 
 ## 7. Performance tests
 
-XCTest with recorded, committed baselines. Fail the build on regression beyond tolerance.
-
-```swift
-func testColdLaunch() {
-    measure(metrics: [XCTApplicationLaunchMetric()]) { app.launch() }   // baseline 400 ms
-}
-
-func testImportMemory() {
-    measure(metrics: [XCTMemoryMetric()]) {
-        try await pipeline.import(urls: FixtureCorpus.large)             // baseline 600 MB
-    }
-}
-
-func testSearchLatency() {
-    // 200k-chunk synthetic corpus, generated once, cached in DerivedData
-    measure(metrics: [XCTClockMetric()]) { _ = try await search.search("bfs shortest path") }
-}                                                                        // baseline 150 ms
-```
-
-Baselines live in the repo. A performance test without a committed baseline can't fail, and
-therefore isn't a test.
+`PerformanceTests/SearchPerformanceTests.swift` populates a temporary SQLite database with
+200,000 chunks, warms the FTS query, then asserts that a 50-result search completes in under
+150 ms. It runs with `swift test --package-path Packages/PraxisKit --filter
+SearchPerformanceTests`. The threshold is asserted directly; this is not an XCTest
+`measure` test or a recorded machine-specific baseline.
 
 ---
 
 ## 8. UI tests
 
-Six, and only six. Each covers a flow whose breakage would be catastrophic and silent.
+The current UI regression test covers app launch, creation of a skill, and generation
+reaching the concept-review screen. The broader critical-flow coverage is still outstanding:
 
-| # | Flow |
-|---|---|
-| U1 | First launch → create skill → complete diagnostic → see roadmap |
-| U2 | Start session → answer 5 items → see recap |
-| U3 | Review 10 cards → verify due dates advanced correctly |
-| U4 | Import a PDF → verify it becomes searchable |
-| U5 | Delete a concept → ⌘Z → verify full restoration |
-| U6 | Quit mid-session → relaunch → verify restoration |
+| # | Flow | Status |
+|---|---|---|
+| U1 | First launch → create skill → generate concepts → see review | Added; execution blocked by macOS test-runner authorization |
+| U2 | Start session → answer 5 items → see recap | Not implemented |
+| U3 | Review 10 cards → verify due dates advanced correctly | Not implemented |
+| U4 | Import a PDF → verify it becomes searchable | Not implemented |
+| U5 | Delete a concept → ⌘Z → verify full restoration | Not implemented |
+| U6 | Quit mid-session → relaunch → verify restoration | Not implemented |
 
-Run against a seeded fixture database with a **stubbed AI provider** returning canned
-responses — deterministic, offline, free, and fast. UI tests exist to verify wiring, not
-model quality.
+Run against an isolated test database with a **stubbed AI provider** returning canned
+responses — deterministic, offline, free, and fast. UI tests verify wiring, not model quality.
 
 ---
 
@@ -398,9 +382,9 @@ Tools/preflight.sh
   ├─ Tools/check-deps.swift                      # module dependency rules
   ├─ Tools/check-secrets.sh                      # no keys in source
   ├─ Tools/check-forward-compat.sh               # NFR-PLT-05…11
-  ├─ xcodebuild test -only-testing:UITests       # 6 flows, ~3 min
+  ├─ swift test                                  # includes the 200k-chunk search threshold
+  ├─ xcodebuild test -only-testing:PraxisUITests # currently U1
   ├─ Tools/crash-harness.sh --iterations 200     # ~12 min
-  ├─ xcodebuild test -only-testing:PerformanceTests
   └─ Tools/run-evals --all                       # free, ~8 min (quota-bound, not cost-bound)
 ```
 

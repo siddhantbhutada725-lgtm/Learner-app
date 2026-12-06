@@ -53,6 +53,28 @@ struct DatabaseTests {
         #expect(try await fixture.database.integrityCheck().isOK)
     }
 
+    @Test("M7 and M8 tables migrate together and remain forward-only")
+    func knowledgeAndAnalyticsMigrations() async throws {
+        let fixture = try Fixtures.TestDatabase.make()
+        defer { fixture.cleanUp() }
+
+        let tables = try await fixture.database.read { db in
+            try String.fetchAll(db, sql: """
+                SELECT name FROM sqlite_master
+                WHERE type = 'table'
+                  AND name IN ('document','doc_version','chunk','chunk_fts',
+                               'chunk_concept','annotation','resource',
+                               'resource_concept','daily_rollup','streak')
+                """)
+        }
+        #expect(tables.contains("document"))
+        #expect(tables.contains("chunk"))
+        #expect(tables.contains("chunk_fts"))
+        #expect(tables.contains("daily_rollup"))
+        #expect(tables.contains("streak"))
+        #expect(AppMigrator.currentSchemaVersion == 9)
+    }
+
     @Test("Profile is seeded as a singleton")
     func profileSingleton() async throws {
         let fixture = try Fixtures.TestDatabase.make()

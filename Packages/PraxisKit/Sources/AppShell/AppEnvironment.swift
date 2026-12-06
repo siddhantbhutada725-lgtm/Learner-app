@@ -40,9 +40,12 @@ public final class AppEnvironment {
     public let classification: MistakeCoordinator
     public let mistakes: MistakeStore
     public let learnerModel: LearnerModelStore
+    public let knowledgeBase: KnowledgeBaseRepository
+    public let analyticsRepository: AnalyticsRepository
 
     /// Populated by `runLaunchChecks()`. Drives the recovery screen (S20).
     public private(set) var launchReport: LaunchReport?
+    private var launchChecksStarted = false
 
     /// Why the last scheduled backup failed, if it did. Shown in Diagnostics.
     public private(set) var lastBackupError: String?
@@ -111,6 +114,9 @@ public final class AppEnvironment {
                                              sessions: sessionRepository,
                                              clock: clock)
         self.learnerModel = learnerModel
+        self.knowledgeBase = KnowledgeBaseRepository(
+            database: database, undo: undo, clock: clock)
+        self.analyticsRepository = AnalyticsRepository(database: database, clock: clock)
         // The one production caller of mistake classification (`FR-MIS-01`). Queued after a
         // wrong answer is durable and worked in the background — never in the answer path,
         // where a 6.6 s p50 would sit between the answer and its explanation.
@@ -163,6 +169,9 @@ public final class AppEnvironment {
     /// Runs after first frame. Reads the clean-shutdown flag and, only if the last run ended
     /// badly, checks integrity.
     public func runLaunchChecks() async {
+        guard !launchChecksStarted else { return }
+        launchChecksStarted = true
+
         launchReport = await launch.begin(backups: backups)
         await events.append(
             DomainEvent(at: Timestamp(clock.now), kind: .recoveryPerformed,

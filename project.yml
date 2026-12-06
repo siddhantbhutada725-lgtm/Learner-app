@@ -81,6 +81,18 @@ targets:
     # matter and cannot be skipped by accident: the git pre-commit hook, and preflight.
     #   Tools/install-hooks.sh   Tools/preflight.sh
 
+  PraxisUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: Praxis
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.sidhant.praxis.uitests
+
 schemes:
   Praxis:
     build:
@@ -94,3 +106,4 @@ schemes:
       targets:
         - package: PraxisKit/LearningCoreTests
         - package: PraxisKit/PersistenceTests
+        - PraxisUITests
