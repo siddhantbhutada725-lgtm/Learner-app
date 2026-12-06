@@ -103,7 +103,7 @@ struct ConceptGraphGeneratorTests {
         #expect(result.draft.edges.count == 2)
         #expect(result.draft.repairs.isEmpty)
         #expect(!result.neededRepair)
-        #expect(result.promptVersion == "v1")
+        #expect(result.promptVersion == "v2")
     }
 
     @Test("The shipped prompt template has no placeholder the generator forgets to fill")

@@ -20,7 +20,7 @@ struct V007MigrationTests {
         #expect(tables.contains("mistake_pattern"))
         #expect(tables.contains("learner_trait"))
         #expect(tables.contains("trait_evidence"))
-        #expect(AppMigrator.currentSchemaVersion == 7)
+        #expect(AppMigrator.currentSchemaVersion == 9)
     }
 
     /// `NFR-REL-05`. A real v006 database with real rows in it, migrated forward.

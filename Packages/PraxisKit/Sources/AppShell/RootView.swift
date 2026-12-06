@@ -1,5 +1,6 @@
 import SwiftUI
 import LearningCore
+import Persistence
 import DesignSystem
 import FeatureToday
 import FeatureSkills
@@ -91,6 +92,41 @@ public struct RootView: View {
                     onRestore: { environment.router.show(.diagnostics) }
                 )
             }
+        }
+    }
+
+    private func diagnosticDetail(skillID: Int64) -> some View {
+        let name = environment.knowledge.skills.first { $0.id == skillID }?.name ?? ""
+        return Group {
+            if let model = environment.planning.diagnostic {
+                DiagnosticView(
+                    model: model,
+                    onAnswer: { option, confidence in
+                        Task { await environment.planning.answer(
+                            option: option, confidence: confidence, skillName: name) }
+                    },
+                    onSkip: {
+                        Task {
+                            await environment.planning.abandonDiagnostic()
+                            environment.router.show(.skill(skillID))
+                        }
+                    },
+                    onAccept: {
+                        Task {
+                            await environment.planning.generateRoadmap(skillID: skillID,
+                                                                       skillName: name)
+                            await environment.knowledge.loadOverview(skillID: skillID)
+                            environment.router.show(.plan(skillID: skillID))
+                        }
+                    },
+                    onOverride: { environment.router.show(.concept($0)) })
+            } else {
+                ProgressView()
+            }
+        }
+        .task {
+            guard environment.planning.diagnostic == nil else { return }
+            await environment.planning.startDiagnostic(skillID: skillID, skillName: name)
         }
     }
 
@@ -187,35 +223,7 @@ public struct RootView: View {
             .task { environment.planning.prepareNewSkill(domains: environment.knowledge.domains) }
 
         case .diagnostic(let skillID):
-            let name = environment.knowledge.skills.first { $0.id == skillID }?.name ?? ""
-            if let model = environment.planning.diagnostic {
-                DiagnosticView(
-                    model: model,
-                    onAnswer: { option, confidence in
-                        Task { await environment.planning.answer(
-                            option: option, confidence: confidence, skillName: name) }
-                    },
-                    onSkip: {
-                        Task {
-                            await environment.planning.abandonDiagnostic()
-                            environment.router.show(.skill(skillID))
-                        }
-                    },
-                    onAccept: {
-                        Task {
-                            await environment.planning.generateRoadmap(skillID: skillID,
-                                                                       skillName: name)
-                            await environment.knowledge.loadOverview(skillID: skillID)
-                            environment.router.show(.plan(skillID: skillID))
-                        }
-                    },
-                    onOverride: { environment.router.show(.concept($0)) })
-            } else {
-                ProgressView().task {
-                    await environment.planning.startDiagnostic(skillID: skillID,
-                                                               skillName: name)
-                }
-            }
+            diagnosticDetail(skillID: skillID)
 
         case .plan(let skillID):
             let name = environment.knowledge.skills.first { $0.id == skillID }?.name ?? ""
@@ -284,12 +292,176 @@ public struct RootView: View {
                 })
                 .task { await environment.learnerModel.load() }
 
+        case .library:
+            LibraryView(repository: environment.knowledgeBase,
+                        onOpenDocument: { environment.router.show(.document($0)) })
+
+        case .document(let id):
+            DocumentView(repository: environment.knowledgeBase, documentID: id)
+
+        case .insights:
+            InsightsView(repository: environment.analyticsRepository)
+
         default:
             ContentUnavailableView(
                 "Not built yet",
                 systemImage: "hammer",
                 description: Text("This screen arrives in a later milestone.")
             )
+        }
+    }
+}
+
+private struct LibraryView: View {
+    let repository: KnowledgeBaseRepository
+    let onOpenDocument: (Int64) -> Void
+    @State private var documents: [KnowledgeBaseRepository.Document] = []
+    @State private var searchText = ""
+    @State private var hits: [KnowledgeBaseRepository.SearchHit] = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Library")
+                .font(.title2.weight(.semibold))
+            HStack {
+                TextField("Search your library", text: $searchText)
+                    .textFieldStyle(.roundedBorder)
+                Button("Search") { Task { await search() } }
+                    .disabled(searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            if !hits.isEmpty {
+                Section("Matches") {
+                    ForEach(hits, id: \.chunkID) { hit in
+                        Button {
+                            onOpenDocument(hit.documentID)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(hit.documentTitle).font(.headline)
+                                if let heading = hit.headingPath {
+                                    Text(heading).font(.caption).foregroundStyle(.secondary)
+                                }
+                                Text(hit.snippet).font(.callout)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            if documents.isEmpty && hits.isEmpty {
+                ContentUnavailableView(
+                    "Your library is empty",
+                    systemImage: "books.vertical",
+                    description: Text("Imported documents and their searchable passages appear here.")
+                )
+            } else if hits.isEmpty {
+                List(documents) { document in
+                    Button {
+                        onOpenDocument(document.id)
+                    } label: {
+                        VStack(alignment: .leading) {
+                            Text(document.title).font(.headline)
+                            Text("\(document.originalName) · \(document.importState.rawValue)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding()
+        .task { await load() }
+    }
+
+    private func load() async {
+        documents = (try? await repository.documents()) ?? []
+    }
+
+    private func search() async {
+        hits = (try? await repository.search(searchText)) ?? []
+    }
+}
+
+private struct DocumentView: View {
+    let repository: KnowledgeBaseRepository
+    let documentID: Int64
+    @State private var document: KnowledgeBaseRepository.Document?
+
+    var body: some View {
+        Group {
+            if let document {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(document.title).font(.title2.weight(.semibold))
+                    Text(document.originalName).font(.caption).foregroundStyle(.secondary)
+                    Text(document.importState.rawValue.capitalized)
+                        .font(.callout)
+                    if let error = document.errorMessage {
+                        Text(error).foregroundStyle(.red)
+                    }
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .padding()
+            } else {
+                ProgressView().task { await load() }
+            }
+        }
+    }
+
+    private func load() async {
+        document = (try? await repository.documents())?
+            .first { $0.id == documentID }
+    }
+}
+
+private struct InsightsView: View {
+    let repository: AnalyticsRepository
+    @State private var metrics: [AnalyticsRepository.DailyMetrics] = []
+    @State private var streak = AnalyticsRepository.Streak(
+        currentDays: 0, longestDays: 0, freezesLeft: 2)
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Insights").font(.title2.weight(.semibold))
+            HStack(spacing: 24) {
+                metric("Streak", "\(streak.currentDays) days")
+                metric("Longest", "\(streak.longestDays) days")
+                metric("Attempts", "\(metrics.reduce(0) { $0 + $1.itemsAttempted })")
+                metric("Correct", "\(metrics.reduce(0) { $0 + $1.itemsCorrect })")
+            }
+            if metrics.isEmpty {
+                ContentUnavailableView(
+                    "No activity yet",
+                    systemImage: "chart.xyaxis.line",
+                    description: Text("Daily rollups appear after sessions and reviews.")
+                )
+            } else {
+                List(metrics) { item in
+                    HStack {
+                        Text(String(item.dateKey)).monospacedDigit()
+                        Spacer()
+                        Text("\(item.itemsCorrect)/\(item.itemsAttempted)")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .padding()
+        .task {
+            try? await repository.rebuildAll()
+            streak = (try? await repository.streak()) ?? streak
+            let today = Calendar.current.component(.year, from: Date()) * 10000
+                + Calendar.current.component(.month, from: Date()) * 100
+                + Calendar.current.component(.day, from: Date())
+            metrics = (try? await repository.daily(range: (today - 3650)...today)) ?? []
+        }
+    }
+
+    private func metric(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading) {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(value).font(.headline)
         }
     }
 }

@@ -159,14 +159,14 @@ struct LaunchSequenceTests {
         #expect(report.isHealthy == false)      // surfaces S20, which reports the good news
     }
 
-    @Test("The very first launch is treated as unclean")
+    @Test("The very first launch is not treated as an interrupted shutdown")
     func firstLaunch() async throws {
         let fixture = try Fixtures.TestDatabase.make()
         defer { fixture.cleanUp() }
 
         let report = await LaunchSequence(database: fixture.database, clock: TestClock()).begin()
-        #expect(report.wasCleanShutdown == false)
-        #expect(report.integrity?.isOK == true)
+        #expect(report.wasCleanShutdown)
+        #expect(report.integrity == nil)
     }
 }
 

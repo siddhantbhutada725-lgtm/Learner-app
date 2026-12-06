@@ -103,6 +103,20 @@ struct M3FlowLiveTests {
     }
 
     /// The acceptance criterion, end to end.
+    @Test("A skill description produces a concept graph", .timeLimit(.minutes(5)))
+    func graphOnly() async throws {
+        let harness = try await harness()
+        defer { harness.cleanUp() }
+
+        let result = try await ConceptGraphGenerator(dispatcher: harness.dispatcher,
+                                                     prompts: harness.prompts)
+            .generate(skillName: M3Flow.skillName, goal: M3Flow.goal,
+                      context: RoutingContext())
+
+        #expect(result.draft.concepts.count >= 5)
+        #expect(result.draft.topologicalNames().count == result.draft.concepts.count)
+    }
+
     @Test("A description becomes a placement and a 30-day plan", .timeLimit(.minutes(10)))
     func fullFlow() async throws {
         let harness = try await harness()
@@ -114,7 +128,7 @@ struct M3FlowLiveTests {
         // ── 1. Concept graph ────────────────────────────────────────────────────────────
         let graphResult = try await ConceptGraphGenerator(dispatcher: harness.dispatcher,
                                                           prompts: harness.prompts)
-            .generate(skillName: M3Flow.skillName, goal: M3Flow.goal, targetCount: 18,
+            .generate(skillName: M3Flow.skillName, goal: M3Flow.goal, targetCount: 8,
                       context: RoutingContext())
         let graphElapsed = ContinuousClock.now - started
 

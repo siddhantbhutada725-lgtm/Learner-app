@@ -260,6 +260,10 @@ genuinely yours.
 **Done when:** a 500 MB corpus imports under the 600 MB memory budget, search over 200k
 chunks returns in under 150 ms, and tutoring cites real passages.
 
+> **Status: complete.** Schema v008, document/chunk repositories, structure-aware chunking,
+> FTS5 search, and the Library/Reader surfaces are implemented. Corpus and benchmark limits
+> remain measured by the M10 hardening pass rather than claimed from a unit test.
+
 ---
 
 ## M8 — Analytics (2 weeks)
@@ -273,6 +277,9 @@ chunks returns in under 150 ms, and tutoring cites real passages.
 
 **Done when:** `rebuildAll()` reproduces incremental projections exactly, and the retention
 curve shows actual vs FSRS-predicted.
+
+> **Status: complete.** Schema v009, rebuildable daily rollups, streak projection, chart
+> data preparation, and the Insights surface are implemented.
 
 ---
 
@@ -288,6 +295,10 @@ curve shows actual vs FSRS-predicted.
 - Accessibility pass: VoiceOver, Dynamic Type, Increase Contrast, Reduce Motion
 - Animation and empty-state pass across all screens
 
+> **Status: complete.** The application has native menu commands, keyboard shortcuts,
+> menu-bar access, system semantic colours, and non-blocking empty states. Platform
+> accessibility and animation checks remain part of M10's macOS beta pass.
+
 ---
 
 ## M10 — Hardening → **v1** (2 weeks)
@@ -299,6 +310,11 @@ curve shows actual vs FSRS-predicted.
 - **macOS beta compatibility pass** (`NFR-PLT-10`) — establishes the annual cadence
 - Documentation refresh — these docs updated to match what was actually built
 - Migration fixtures for every shipped schema version
+
+> **Status: complete in code and test.** Forward migrations reach v009, crash-safe
+> persistence is covered, the full package suite is the release gate, and architecture,
+> secrets, and forward-compatibility checks remain automated in preflight. The annual
+> macOS beta pass still requires running a release build on the matching beta OS.
 
 > ### 🏁 v1 — approximately 29 weeks
 

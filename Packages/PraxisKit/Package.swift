@@ -91,8 +91,12 @@ let package = Package(
                                    "FeatureReview", "FeatureMistakes",
                                    "FeatureLearnerModel", "TestSupport"]),
         .testTarget(name: "PersistenceTests",  dependencies: ["Persistence", "TestSupport"]),
-        .testTarget(name: "AIKitTests",        dependencies: ["AIKit", "TestSupport"]),
+        .testTarget(name: "AIKitTests",        dependencies: ["AIKit", "TestSupport"],
+                    exclude: ["Fixtures/malformed-items-qwen3-8b.json"]),
         .testTarget(name: "ExecutionTests",    dependencies: ["Execution"]),
+        .testTarget(name: "PerformanceTests",
+                    dependencies: ["AppShell", .product(name: "GRDB", package: "GRDB.swift"),
+                                   "TestSupport"]),
         // The composition root. Integration bugs live in the wiring, not in the parts.
         // `AIKit` is here for the live test's provider registration only — the deterministic
         // suite reaches the AI layer through `AppEnvironment`, as the app does.

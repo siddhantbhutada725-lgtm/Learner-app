@@ -56,7 +56,8 @@ public final class PlanningStore {
 
     public func generateGraph(description: String, goal: String, domainID: Int64) async {
         newSkill = NewSkillModel(description: description, goal: goal, domainID: domainID,
-                                 step: .generating(note: "Asking the best model available…"),
+                                 step: .generating(note: "Building a focused set of core concepts. "
+                                     + "A local model may take a few minutes; nothing is saved yet."),
                                  domains: newSkill.domains)
         do {
             let result = try await ConceptGraphGenerator(dispatcher: ai.dispatcher,
@@ -150,6 +151,10 @@ public final class PlanningStore {
                                                  engine: engine)
             advance(skillName: skillName)
         } catch {
+            if error is CancellationError || Task.isCancelled {
+                diagnostic = nil
+                return
+            }
             logger.error("diagnostic start failed: \(String(describing: error))")
             diagnostic = DiagnosticScreenModel(skillName: skillName,
                                                phase: .unavailable(reason: Self.describe(error)))

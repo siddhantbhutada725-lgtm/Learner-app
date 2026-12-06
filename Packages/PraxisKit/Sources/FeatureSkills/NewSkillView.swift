@@ -4,7 +4,10 @@ import DesignSystem
 
 /// S19 — Onboarding / New Skill.
 public struct NewSkillView: View {
-    @State private var model: NewSkillModel
+    private let model: NewSkillModel
+    @State private var description: String
+    @State private var goal: String
+    @State private var domainID: Int64?
     private let onGenerate: (String, String, Int64) -> Void
     private let onAccept: ([String]) -> Void
     private let onCancel: () -> Void
@@ -17,7 +20,10 @@ public struct NewSkillView: View {
                 onAccept: @escaping ([String]) -> Void,
                 onCancel: @escaping () -> Void,
                 onAuthorManually: @escaping () -> Void) {
-        self._model = State(initialValue: model)
+        self.model = model
+        self._description = State(initialValue: model.description)
+        self._goal = State(initialValue: model.goal)
+        self._domainID = State(initialValue: model.domainID)
         self.onGenerate = onGenerate
         self.onAccept = onAccept
         self.onCancel = onCancel
@@ -48,22 +54,23 @@ public struct NewSkillView: View {
         VStack(alignment: .leading, spacing: Token.Space.lg) {
             Text("What do you want to learn?").font(Token.Type_.title)
 
-            TextField("e.g. Swift concurrency", text: $model.description, axis: .vertical)
+            TextField("e.g. Swift concurrency", text: $description, axis: .vertical)
                 .textFieldStyle(.roundedBorder)
                 .lineLimit(1...3)
                 .font(.title3)
+                .accessibilityIdentifier("new-skill-description")
 
             VStack(alignment: .leading, spacing: Token.Space.xs) {
                 Text("What are you aiming at?").font(Token.Type_.sectionHeader)
                 TextField("shipping production code · interview depth · understanding the runtime",
-                          text: $model.goal)
+                          text: $goal)
                     .textFieldStyle(.roundedBorder)
                 Text("Optional, and worth thirty seconds — it changes what gets proposed.")
                     .font(.caption)
                     .foregroundStyle(Token.Color_.secondaryLabel)
             }
 
-            Picker("Domain", selection: $model.domainID) {
+            Picker("Domain", selection: $domainID) {
                 Text("Choose…").tag(Int64?.none)
                 ForEach(model.domains) { domain in
                     Text(domain.name).tag(Int64?.some(domain.id))
@@ -71,17 +78,19 @@ public struct NewSkillView: View {
             }
             .pickerStyle(.menu)
             .frame(maxWidth: 320)
+            .accessibilityIdentifier("new-skill-domain")
 
             HStack {
                 Button("Cancel", action: onCancel)
                 Spacer()
                 Button("Generate concepts") {
-                    if let domainID = model.domainID {
-                        onGenerate(model.description, model.goal, domainID)
+                    if let domainID {
+                        onGenerate(description, goal, domainID)
                     }
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(!model.canGenerate)
+                .disabled(!canGenerate)
+                .accessibilityIdentifier("new-skill-generate")
             }
         }
     }
@@ -209,10 +218,20 @@ public struct NewSkillView: View {
                 HStack {
                     Button("Cancel", action: onCancel)
                     Spacer()
+                    Button("Try again") {
+                        guard let domainID else { return }
+                        onGenerate(description, goal, domainID)
+                    }
+                    .disabled(!canGenerate)
                     Button("Build it by hand", action: onAuthorManually)
                         .buttonStyle(.borderedProminent)
                 }
             }
         }
+    }
+
+    private var canGenerate: Bool {
+        !description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && domainID != nil
     }
 }

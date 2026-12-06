@@ -28,6 +28,21 @@ struct PraxisApp: App {
         .commands {
             CommandGroup(replacing: .newItem) {}   // no documents; suppress ⌘N
 
+            CommandMenu("Praxis") {
+                Button("Today") { environment?.router.show(.today) }
+                    .keyboardShortcut("1", modifiers: [.command])
+                Button("Review") { environment?.router.show(.review) }
+                    .keyboardShortcut("2", modifiers: [.command])
+                Button("Library") { environment?.router.show(.library) }
+                    .keyboardShortcut("3", modifiers: [.command])
+                Button("Insights") { environment?.router.show(.insights) }
+                    .keyboardShortcut("4", modifiers: [.command])
+                Button("Mistakes") { environment?.router.show(.mistakes) }
+                    .keyboardShortcut("5", modifiers: [.command])
+                Button("Learner Model") { environment?.router.show(.learnerModel) }
+                    .keyboardShortcut("6", modifiers: [.command])
+            }
+
             CommandGroup(replacing: .undoRedo) {
                 // Refreshing afterwards is not optional: undo mutates rows behind the
                 // screen's back, and a view still showing the pre-undo state is a view
@@ -48,6 +63,14 @@ struct PraxisApp: App {
                 }
                 .keyboardShortcut("z", modifiers: [.command, .shift])
             }
+        }
+
+        MenuBarExtra("Praxis", systemImage: "bolt.horizontal") {
+            Button("Open Today") { environment?.router.show(.today) }
+            Button("Open Review") { environment?.router.show(.review) }
+            Divider()
+            Button("Open Library") { environment?.router.show(.library) }
+            Button("Open Insights") { environment?.router.show(.insights) }
         }
     }
 
@@ -74,7 +97,16 @@ struct PraxisApp: App {
         guard case .starting = phase else { return }
         let log = Logger(subsystem: "com.sidhant.praxis", category: "launch")
         do {
-            let environment = try AppEnvironment.live()
+            let environment: AppEnvironment
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["PRAXIS_UI_TESTING"] == "1" {
+                environment = try await AppEnvironment.uiTesting()
+            } else {
+                environment = try AppEnvironment.live()
+            }
+            #else
+            environment = try AppEnvironment.live()
+            #endif
             appDelegate.onTerminate = { await environment.shutDown() }
             phase = .ready(environment)
             log.info("environment ready at \(environment.paths.root.path, privacy: .public)")
